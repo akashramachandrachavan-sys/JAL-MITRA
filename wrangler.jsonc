@@ -1,0 +1,44 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jal-mitra",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-27",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // One Worker serves BOTH the React app (static assets) and the /api backend.
+  // Same origin means no CORS, and session cookies can be SameSite=Strict.
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  // Non-secret configuration. Edit these for your village.
+  // Secrets (Supabase keys, session secret, phone pepper) go in .dev.vars locally
+  // and `wrangler secret put` in production — NEVER in this file.
+  "vars": {
+    "VILLAGE_NAME_EN": "Vijayapura District Water Portal",
+    "VILLAGE_NAME_KN": "ವಿಜಯಪುರ ಜಿಲ್ಲಾ ಕುಡಿಯುವ ನೀರಿನ ಪೋರ್ಟಲ್",
+    "LINEMAN_PHONE": "+91-9845012345",
+    "PDO_PHONE": "+91-8352-250030",
+    "HOTSPOT_THRESHOLD": "3",
+    "HOTSPOT_WINDOW_DAYS": "7"
+  },
+
+  // Private bucket for complaint photos. Never made public: photos are only
+  // served through the authenticated /api/admin/media route.
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "jal-mitra-media" }],
+
+  // Per-IP abuse limits (Workers Rate Limiting binding; period must be 10 or 60 s).
+  "ratelimits": [
+    { "name": "RL_API", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_TRACK", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } },
+    { "name": "RL_WRITE", "namespace_id": "1003", "simple": { "limit": 6, "period": 60 } },
+    { "name": "RL_LOGIN", "namespace_id": "1004", "simple": { "limit": 8, "period": 60 } }
+  ],
+
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+  }
+}

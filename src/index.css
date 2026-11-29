@@ -1,0 +1,310 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/noto-sans-kannada';
+
+/*
+  Design tokens.
+  Pure white (#ffffff) page canvas paired with Razorpay-inspired Pantone ice-blue surfaces
+  (#f2f7ff / #ebf3ff), crisp sky-blue borders (#dce8f8), deep midnight-sapphire ink (#072654),
+  and royal blue actions (#1360d6). Zero muddy grey fills.
+*/
+@theme {
+  --font-sans: 'Inter Variable', 'Noto Sans Kannada Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --color-page: #ffffff;
+  --color-canvas: #f2f7ff;
+  --color-surface: #ffffff;
+  --color-line: #dce8f8;
+  --color-line-strong: #7b9fd0;
+  --color-ink: #072654;
+  --color-ink-soft: #2e4a75;
+  --color-ink-faint: #4e6b96;
+
+  --color-brand-50: #ebf3ff;
+  --color-brand-100: #cfe2ff;
+  --color-brand-600: #2b84ea;
+  --color-brand-700: #1360d6;
+  --color-brand-800: #0b4bb5;
+
+  --color-alert-50: #fff2f1;
+  --color-alert-200: #f6c6c2;
+  --color-alert-700: #b42318;
+
+  --color-warn-50: #fff8eb;
+  --color-warn-200: #f5d699;
+  --color-warn-700: #934c08;
+
+  --color-ok-50: #ecfdf3;
+  --color-ok-200: #abefc6;
+  --color-ok-700: #067647;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-padding-block-start: 5rem;
+    background: var(--color-page);
+  }
+  :target {
+    scroll-margin-block-start: 5rem;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  body {
+    background: var(--color-page);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    min-block-size: 100dvh;
+  }
+  /* Kannada glyphs have taller ascenders/descenders; give them room. */
+  :lang(kn) body {
+    line-height: 1.75;
+  }
+  h1,
+  h2,
+  h3 {
+    line-height: 1.28;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-brand-600);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition: none !important;
+      animation: none !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* Full-viewport container with balanced edge breathing room — eliminates empty side gutters. */
+  .page-shell {
+    @apply mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-12 xl:px-16;
+  }
+
+  .btn {
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-md px-5 text-[0.9375rem] font-semibold;
+    @apply transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60;
+    text-align: center;
+  }
+  .btn-primary {
+    @apply bg-brand-700 text-white hover:bg-brand-800 disabled:hover:bg-brand-700;
+  }
+  .btn-secondary {
+    @apply border border-line bg-canvas text-ink hover:border-brand-600 hover:bg-brand-50;
+  }
+  .btn-danger {
+    @apply border border-alert-700 bg-surface text-alert-700 hover:bg-alert-50;
+  }
+  .btn-sm {
+    @apply min-h-10 px-3.5 text-sm;
+  }
+
+  .card {
+    @apply rounded-lg border border-line bg-surface;
+  }
+  .card-tint {
+    @apply rounded-lg border border-line bg-canvas;
+  }
+
+  .label {
+    @apply mb-1.5 block text-sm font-semibold text-ink;
+  }
+  .hint {
+    @apply mt-1.5 text-sm text-ink-faint;
+  }
+  .input {
+    @apply block min-h-12 w-full rounded-md border border-line-strong bg-surface px-3 text-base text-ink;
+    @apply placeholder:text-ink-faint focus:border-brand-700;
+    font: inherit;
+    font-size: max(1rem, 1em);
+  }
+  textarea.input {
+    @apply min-h-24 py-2.5;
+    resize: vertical;
+  }
+  /* Error styling only once the user has interacted (never on first paint). */
+  .input[aria-invalid='true'] {
+    @apply border-alert-700 bg-alert-50;
+  }
+  .field-error {
+    @apply mt-1.5 flex items-start gap-1.5 text-sm font-medium text-alert-700;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    clip-path: inset(50%);
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    white-space: nowrap;
+  }
+}
+
+/* Modal dialogs: stop the page behind from scrolling without touching <html>/<body>. */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgb(7 38 84 / 0.42);
+}
+dialog.sheet {
+  margin: 0;
+  margin-inline-start: auto;
+  padding: 0;
+  inline-size: min(36rem, 100vw);
+  block-size: 100dvh;
+  max-block-size: 100dvh;
+  border: 0;
+  border-inline-start: 1px solid var(--color-line);
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+/* Leaflet map markers (CSS-only, so no image assets are needed under our strict CSP). */
+.jm-marker {
+  display: block;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 1px rgb(7 38 84 / 0.45);
+}
+.jm-marker[data-status='reported'] {
+  background: var(--color-alert-700);
+}
+.jm-marker[data-status='in_progress'] {
+  background: var(--color-warn-700);
+}
+.jm-marker[data-status='resolved'],
+.jm-marker[data-status='confirmed'] {
+  background: var(--color-ok-700);
+}
+.jm-marker[data-status='rejected'] {
+  background: var(--color-ink-faint);
+}
+/* Approximate ULB / Taluk centroid pins (resident submitted without GPS): ringed outline */
+.jm-marker[data-approx='true'] {
+  border: 2px dashed #fff;
+  opacity: 0.85;
+  box-shadow: 0 0 0 2px rgb(19 96 214 / 0.55);
+}
+
+/* Responsive complaint table: sticky headers on desktop, stacked cards in narrow containers. */
+.jm-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+.jm-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.jm-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+.jm-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+}
+@container (width < 640px) {
+  .jm-table,
+  .jm-table thead,
+  .jm-table tbody,
+  .jm-table tr,
+  .jm-table th,
+  .jm-table td {
+    display: block;
+  }
+  .jm-table thead {
+    display: none;
+  }
+  .jm-table tbody tr {
+    padding-block: 0.5rem;
+  }
+  .jm-table tbody th {
+    position: static;
+    border-block-end: 1px solid var(--color-line);
+    padding-block: 0.625rem;
+  }
+  .jm-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    max-inline-size: none;
+    padding-block: 0.5rem;
+  }
+  .jm-table td:nth-child(2)::before {
+    content: var(--label-2) ': ';
+    color: var(--color-ink-faint);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .jm-table td:nth-child(3)::before {
+    content: var(--label-3) ': ';
+    color: var(--color-ink-faint);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .jm-table td:nth-child(4)::before {
+    content: var(--label-4) ': ';
+    color: var(--color-ink-faint);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .jm-table td:nth-child(5)::before {
+    content: var(--label-5) ': ';
+    color: var(--color-ink-faint);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .jm-table td:nth-child(6)::before {
+    content: var(--label-6) ': ';
+    color: var(--color-ink-faint);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .jm-table td:nth-child(7)::before {
+    content: var(--label-7) ': ';
+    color: var(--color-ink-faint);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+}
+
+@media print {
+  header,
+  nav,
+  aside,
+  dialog,
+  .print-hide {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+  }
+}

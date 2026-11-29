@@ -1,0 +1,16 @@
+# Worker SECRETS for local development.
+# Copy to `.dev.vars` (git-ignored). In production use:  npx wrangler secret put <NAME>
+#
+# Supabase  ->  Project Settings -> API Keys
+SUPABASE_URL="https://YOUR-PROJECT-REF.supabase.co"
+# Server-only secret key (service_role / sb_secret_...). Bypasses RLS. NEVER ship to the browser.
+SUPABASE_SERVICE_ROLE_KEY="paste-service-role-key"
+# Publishable / anon key. Used only to verify department passwords against Supabase Auth.
+SUPABASE_ANON_KEY="paste-anon-or-publishable-key"
+
+# Signs department session cookies. Generate:  openssl rand -base64 48
+SESSION_SECRET="generate-at-least-32-random-characters"
+
+# Keys the HMAC that hashes citizen phone numbers (we never store the number). Generate:  openssl rand -base64 48
+# Changing it later means old tickets can no longer be confirmed by their owners.
+PHONE_PEPPER="generate-at-least-32-random-characters"
