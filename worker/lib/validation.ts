@@ -65,7 +65,11 @@ export const reportSchema = z
 
 export const phoneLookupSchema = z.object({
   phone: phoneSchema,
-  taluk_id: z.string().refine((id) => TALUK_IDS.has(id)),
+  taluk_id: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : undefined))
+    .refine((id) => !id || TALUK_IDS.has(id)),
 });
 
 export const respondSchema = z.object({
@@ -105,7 +109,7 @@ export const listSchema = z.object({
 export const updateSchema = z.object({
   action: z.enum(['start', 'progress', 'resolve', 'reject']),
   assignee_id: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.uuid().optional()),
-  remark: cleanText(LIMITS.remark).pipe(z.string().min(5)),
+  remark: cleanText(LIMITS.remark).pipe(z.string().min(3)),
   ftk_ph: optionalNumber(0, 14),
   ftk_chlorine_ppm: optionalNumber(0, 10),
   ftk_turbidity: z.preprocess(

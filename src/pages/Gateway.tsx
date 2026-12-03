@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, Building2, Droplets, LogOut, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router';
 import { Brand, LanguageToggle } from '../components/Brand';
-import { useI18n, type TKey } from '../i18n';
+import { useI18n } from '../i18n';
 import { useMeta, usePageTitle } from '../lib/meta';
 import { loadRecent } from '../lib/recent';
 import { useSession } from '../lib/session';
@@ -30,18 +30,19 @@ export default function Gateway() {
       </header>
 
       <main id="main" className="page-shell flex-1 py-10 sm:py-14">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:text-brand-800"
-        >
-          <ArrowLeft aria-hidden="true" className="size-4" />
-          {t('gateway.backOverview')}
-        </Link>
+        <div className="mx-auto max-w-4xl">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:text-brand-800"
+          >
+            <ArrowLeft aria-hidden="true" className="size-4" />
+            {t('portal.resident')}
+          </Link>
 
-        <h1 className="mt-4 text-3xl font-bold sm:text-4xl">{t('gateway.heading')}</h1>
-        <p className="mt-2 max-w-2xl text-ink-soft">{t('app.tagline')}</p>
+          <h1 className="mt-4 text-2xl font-bold sm:text-3xl">{t('gateway.heading')}</h1>
+          <p className="mt-1.5 max-w-2xl text-sm text-ink-soft sm:text-base">{t('app.tagline')}</p>
 
-        <div className="mt-8 grid gap-6 lg:grid-cols-2">
+          <div className="mt-8 grid gap-6 md:grid-cols-2">
           {/* Resident card */}
           <div className="card-tint flex flex-col p-7 sm:p-8">
             <span className="flex size-12 items-center justify-center rounded-lg border border-brand-100 bg-surface text-brand-700">
@@ -55,7 +56,7 @@ export default function Gateway() {
               </p>
             )}
             <Link
-              to="/resident"
+              to="/"
               onClick={() => setActiveRole('resident')}
               className="btn btn-primary mt-6 w-full justify-between"
             >
@@ -107,20 +108,8 @@ export default function Gateway() {
               </Link>
             )}
           </div>
+          </div>
         </div>
-
-        {/* 4-stage quick summary strip filling the lower viewport cleanly */}
-        <section className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label={t('landing.workflow.eyebrow')}>
-          {(['s1', 's2', 's3', 's4'] as const).map((step, i) => (
-            <div key={step} className="card p-4">
-              <span className="font-mono text-xs font-bold text-brand-700">0{i + 1}</span>
-              <h3 className="mt-1 text-sm font-bold">{t(`landing.workflow.${step}.title` as TKey)}</h3>
-              <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-                {t(`landing.workflow.${step}.desc` as TKey)}
-              </p>
-            </div>
-          ))}
-        </section>
       </main>
 
       <footer className="border-t border-line bg-canvas py-6">

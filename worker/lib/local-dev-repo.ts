@@ -145,6 +145,18 @@ function initialSeed(demoPhoneHash: string): DevState {
         id: '00000000-0000-4000-8000-000000000002',
         email: 'bagewadi@jalmitra.local',
         full_name: 'R. B. Desai',
+        designation: 'Department Water Officer · Vijayapura District',
+        role: 'district_admin',
+        taluk_id: null,
+        ulb_id: null,
+        active: true,
+        failed_attempts: 0,
+        locked_until: null,
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000099',
+        email: 'scoped-taluk@jalmitra.local',
+        full_name: 'Taluk Scoped Test Officer',
         designation: 'Taluk Water Officer · Basavana Bagewadi',
         role: 'taluk_officer',
         taluk_id: 'basavana-bagewadi',
@@ -154,23 +166,7 @@ function initialSeed(demoPhoneHash: string): DevState {
         locked_until: null,
       },
     ],
-    advisories: [
-      {
-        id: 'aaaa0000-0000-4000-8000-000000000001',
-        taluk_id: 'vijayapura',
-        location_key: 'urban:vijayapura:vijayapura-cc:ward-12',
-        severity: 'boil_water',
-        title_en: 'Ward 12 Pipeline Flushing & Boil-Water Advisory',
-        title_kn: 'ವಾರ್ಡ್ 12 ಪೈಪ್‌ಲೈನ್ ಫ್ಲಶಿಂಗ್ ಮತ್ತು ನೀರು ಕುದಿಸುವ ಸೂಚನೆ',
-        body_en: 'Emergency valve isolation and chlorination is underway near Station Road 3rd Cross. Residents in Ward 12 are advised to boil drinking water; tanker supply is scheduled at 7:30 AM and 5:30 PM.',
-        body_kn: 'ಸ್ಟೇಷನ್ ರೋಡ್ 3ನೇ ಕ್ರಾಸ್ ಬಳಿ ತುರ್ತು ವಾಲ್ವ್ ದುರಸ್ತಿ ಮತ್ತು ಕ್ಲೋರಿನೇಶನ್ ನಡೆಯುತ್ತಿದೆ. ವಾರ್ಡ್ 12 ನಿವಾಸಿಗಳು ನೀರನ್ನು ಕುದಿಸಿ ಕುಡಿಯಿರಿ; ಬೆಳಿಗ್ಗೆ 7:30 ಮತ್ತು ಸಂಜೆ 5:30 ಕ್ಕೆ ಟ್ಯಾಂಕರ್ ನೀರು ಪೂರೈಸಲಾಗುತ್ತದೆ.',
-        active: true,
-        published_by: 'S. M. Kulkarni',
-        created_at: hoursAgo(8),
-        cleared_at: null,
-        clearance_note: null,
-      },
-    ],
+    advisories: [],
     reports: [
       {
         ticket_id: 'JM-7K4Q2X',
@@ -383,7 +379,55 @@ export function createLocalDevRepo(env: Env): Repo {
   async function load(): Promise<DevState> {
     const existing = await env.MEDIA.get(STATE_KEY);
     if (existing) {
-      return (await existing.json()) as DevState;
+      const state = (await existing.json()) as DevState;
+      let dirty = false;
+
+      // Upgrade bagewadi@jalmitra.local in persisted state to full district access so all 13 taluks show
+      for (const off of state.officers) {
+        if (
+          (off.email === 'bagewadi@jalmitra.local' || off.email === 'pdo@jalmitra.local') &&
+          (off.role !== 'district_admin' || off.taluk_id !== null || off.ulb_id !== null)
+        ) {
+          off.role = 'district_admin';
+          off.taluk_id = null;
+          off.ulb_id = null;
+          off.designation = 'Department Water Officer · Vijayapura District';
+          dirty = true;
+        }
+      }
+
+      // Ensure scoped test officer exists for automated RBAC verification
+      if (!state.officers.some((o) => o.email === 'scoped-taluk@jalmitra.local')) {
+        state.officers.push({
+          id: '00000000-0000-4000-8000-000000000099',
+          email: 'scoped-taluk@jalmitra.local',
+          full_name: 'Taluk Scoped Test Officer',
+          designation: 'Taluk Water Officer · Basavana Bagewadi',
+          role: 'taluk_officer',
+          taluk_id: 'basavana-bagewadi',
+          ulb_id: null,
+          active: true,
+          failed_attempts: 0,
+          locked_until: null,
+        });
+        dirty = true;
+      }
+
+      // Ensure all 14 core taluk linemen are active if an older session deactivated Basavana Bagewadi workers
+      for (const lm of state.linemen) {
+        if (lm.id.startsWith('11111111-1111-4111-8111-1111111111') && !lm.active) {
+          lm.active = true;
+          dirty = true;
+        }
+      }
+
+      if (state.advisories.some((a) => a.active)) {
+        for (const a of state.advisories) a.active = false;
+        dirty = true;
+      }
+
+      if (dirty) await save(state);
+      return state;
     }
     const demoPhoneHash = await hmacHex(env.PHONE_PEPPER, '919876543210');
     const seeded = initialSeed(demoPhoneHash);
@@ -565,7 +609,7 @@ export function createLocalDevRepo(env: Env): Repo {
       const state = await load();
       const matches = [];
       for (const r of state.reports) {
-        if (r.taluk_id === talukId && (await constantTimeEqual(r.phone_hash, phoneHash))) {
+        if ((!talukId || r.taluk_id === talukId) && (await constantTimeEqual(r.phone_hash, phoneHash))) {
           matches.push({
             ticket_id: r.ticket_id,
             location_key: r.location_key,
@@ -581,7 +625,8 @@ export function createLocalDevRepo(env: Env): Repo {
           });
         }
       }
-      return matches.slice(0, 15);
+      matches.sort((a, b) => b.created_at.localeCompare(a.created_at));
+      return matches.slice(0, 20);
     },
 
     async citizenRespond(ticket, phoneHash, action, note) {
@@ -700,6 +745,23 @@ export function createLocalDevRepo(env: Env): Repo {
       return { ...item, open_count };
     },
 
+    async deleteLineman(id, scope) {
+      const state = await load();
+      const idx = state.linemen.findIndex((l) => l.id === id);
+      if (idx === -1) throw new ApiError(404, 'NOT_FOUND');
+      const item = state.linemen[idx]!;
+      if (scope.taluk_id && item.taluk_id !== scope.taluk_id) {
+        throw new ApiError(403, 'FORBIDDEN_JURISDICTION');
+      }
+      for (const r of state.reports) {
+        if (r.assigned_to === id && (r.status === 'reported' || r.status === 'in_progress')) {
+          r.assigned_to = null;
+        }
+      }
+      state.linemen.splice(idx, 1);
+      await save(state);
+    },
+
     async listAdminReports(params) {
       const state = await load();
       let scoped = state.reports;
@@ -757,7 +819,7 @@ export function createLocalDevRepo(env: Env): Repo {
       if (!r) throw new ApiError(404, 'NOT_FOUND');
 
       const trimmed = params.remark.trim();
-      if (trimmed.length < 5) throw new ApiError(400, 'VALIDATION', ['remark']);
+      if (trimmed.length < 3) throw new ApiError(400, 'VALIDATION', ['remark']);
 
       if (params.assignee_id && !state.linemen.some((l) => l.id === params.assignee_id && l.active)) {
         throw new ApiError(400, 'INVALID_ASSIGNEE');
@@ -766,16 +828,16 @@ export function createLocalDevRepo(env: Env): Repo {
       let nextStatus: Status;
       let logEvent: LogEvent;
       if (params.action === 'start') {
-        if (r.status !== 'reported') throw new ApiError(409, 'INVALID_TRANSITION');
+        if (r.status !== 'reported' && r.status !== 'in_progress') throw new ApiError(409, 'INVALID_TRANSITION');
         if (!params.assignee_id && !r.assigned_to) throw new ApiError(400, 'ASSIGNEE_REQUIRED');
         nextStatus = 'in_progress';
-        logEvent = 'in_progress';
+        logEvent = r.status === 'reported' ? 'in_progress' : 'progress_note';
       } else if (params.action === 'progress') {
-        if (r.status !== 'in_progress') throw new ApiError(409, 'INVALID_TRANSITION');
+        if (r.status !== 'in_progress' && r.status !== 'reported') throw new ApiError(409, 'INVALID_TRANSITION');
         nextStatus = 'in_progress';
         logEvent = 'progress_note';
       } else if (params.action === 'resolve') {
-        if (r.status !== 'in_progress') throw new ApiError(409, 'INVALID_TRANSITION');
+        if (r.status !== 'in_progress' && r.status !== 'reported') throw new ApiError(409, 'INVALID_TRANSITION');
         nextStatus = 'resolved';
         logEvent = 'resolved';
       } else {

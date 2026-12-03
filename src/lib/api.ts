@@ -41,6 +41,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     response = await fetch(`/api${path}`, {
       credentials: 'same-origin',
+      cache: 'no-store',
       ...init,
       headers: {
         Accept: 'application/json',
@@ -66,8 +67,11 @@ export const api = {
   status: () => request<PublicStatus>('/status'),
   createReport: (form: FormData) => request<{ ticket_id: string }>('/reports', { method: 'POST', body: form }),
   track: (ticket: string) => request<TrackedReport>(`/track/${encodeURIComponent(ticket)}`),
-  trackByPhone: (phone: string, taluk_id: string) =>
-    request<{ tickets: CitizenTicketSummary[] }>('/track/by-phone', json('POST', { phone, taluk_id })),
+  trackByPhone: (phone: string, taluk_id?: string) =>
+    request<{ tickets: CitizenTicketSummary[] }>(
+      '/track/by-phone',
+      json('POST', taluk_id ? { phone, taluk_id } : { phone }),
+    ),
   respond: (ticket: string, body: { phone: string; action: 'confirm' | 'reopen'; note?: string }) =>
     request<{ status: string }>(`/track/${encodeURIComponent(ticket)}/respond`, json('POST', body)),
 
@@ -76,7 +80,8 @@ export const api = {
       request<{ officer: Officer }>('/admin/login', json('POST', { email, password })),
     logout: () => request<{ ok: true }>('/admin/logout', { method: 'POST' }),
     me: () => request<{ officer: Officer }>('/admin/me'),
-    overview: () => request<AdminOverviewStats>('/admin/overview'),
+    overview: (taluk?: string) =>
+      request<AdminOverviewStats>(taluk ? `/admin/overview?taluk=${encodeURIComponent(taluk)}` : '/admin/overview'),
     reports: (params: URLSearchParams) => request<AdminReportList>(`/admin/reports?${params.toString()}`),
     exportUrl: (params: URLSearchParams) => `/api/admin/reports/export.csv?${params.toString()}`,
     report: (ticket: string) => request<AdminReportDetail>(`/admin/reports/${encodeURIComponent(ticket)}`),
@@ -90,6 +95,8 @@ export const api = {
       request<Lineman>('/admin/linemen', json('POST', body)),
     patchLineman: (id: string, body: { name?: string; phone?: string; active?: boolean }) =>
       request<Lineman>(`/admin/linemen/${encodeURIComponent(id)}`, json('PATCH', body)),
+    deleteLineman: (id: string) =>
+      request<{ ok: true }>(`/admin/linemen/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     advisories: () => request<PublicAdvisory[]>('/admin/advisories'),
     createAdvisory: (body: {
       taluk_id: string;

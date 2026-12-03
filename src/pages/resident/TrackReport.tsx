@@ -1,16 +1,19 @@
 import {
   ArrowRight,
+  Building2,
   Check,
+  HardHat,
   Image as ImageIcon,
   LoaderCircle,
   MapPin,
   Phone,
+  RotateCcw,
   Search,
   TriangleAlert,
   Wrench,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   CITIZEN_STEPS,
   LIMITS,
@@ -33,6 +36,7 @@ import { useI18n, type TKey } from '../../i18n';
 import { api, ApiClientError } from '../../lib/api';
 import { telHref, useMeta, usePageTitle } from '../../lib/meta';
 import { loadRecent } from '../../lib/recent';
+import { useSession } from '../../lib/session';
 import { useAsync } from '../../lib/use-async';
 
 type CitizenStep = (typeof CITIZEN_STEPS)[number];
@@ -50,16 +54,19 @@ export default function TrackReport() {
   const { t, lang, category, formatDate } = useI18n();
   const { meta } = useMeta();
   const { ticket: param } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   usePageTitle(t('track.title'));
 
   const ticket = param?.trim().toUpperCase() ?? null;
-  const [lookupMode, setLookupMode] = useState<'ticket' | 'phone'>('ticket');
+  const [lookupMode, setLookupMode] = useState<'ticket' | 'phone'>(() =>
+    searchParams.get('mode') === 'phone' && !ticket ? 'phone' : 'ticket',
+  );
   const [input, setInput] = useState(ticket ?? '');
   const [inputError, setInputError] = useState<string | null>(null);
 
-  // Mobile-number ticket recovery state
-  const [lookupTaluk, setLookupTaluk] = useState(VIJAYAPURA_TALUKS[0]!.id);
+  // Mobile-number ticket recovery state (defaults to All 13 Taluks)
+  const [lookupTaluk, setLookupTaluk] = useState('');
   const [lookupPhone, setLookupPhone] = useState('');
   const [phoneSearching, setPhoneSearching] = useState(false);
   const [phoneError, setPhoneError] = useState<string | null>(null);
@@ -68,7 +75,8 @@ export default function TrackReport() {
   useEffect(() => {
     setInput(ticket ?? '');
     if (ticket) setLookupMode('ticket');
-  }, [ticket]);
+    else if (searchParams.get('mode') === 'phone') setLookupMode('phone');
+  }, [ticket, searchParams]);
 
   const report = useAsync(
     () => (ticket && TICKET_PATTERN.test(ticket) ? api.track(ticket) : Promise.resolve(null)),
@@ -80,7 +88,7 @@ export default function TrackReport() {
     const value = input.trim().toUpperCase();
     if (!TICKET_PATTERN.test(value)) return setInputError(t('track.lookup.invalid'));
     setInputError(null);
-    void navigate(`/resident/track/${value}`);
+    void navigate(`/track/${value}`);
   }
 
   async function onSubmitPhone(event: FormEvent) {
@@ -94,7 +102,7 @@ export default function TrackReport() {
     setPhoneError(null);
     setPhoneSearching(true);
     try {
-      const res = await api.trackByPhone(digits, lookupTaluk);
+      const res = await api.trackByPhone(digits, lookupTaluk || undefined);
       setPhoneResults(res.tickets);
     } catch (err) {
       const code = err instanceof ApiClientError ? err.code : 'INTERNAL';
@@ -149,7 +157,7 @@ export default function TrackReport() {
               <form
                 onSubmit={onSubmitTicket}
                 method="get"
-                action="/resident/track"
+                action="/track"
                 noValidate
                 className="flex flex-col gap-3 sm:flex-row sm:items-start"
               >
@@ -173,17 +181,48 @@ export default function TrackReport() {
                     />
                   </Field>
                 </div>
-                <button type="submit" className="btn btn-primary sm:mt-[1.875rem]">
-                  <Search aria-hidden="true" className="size-4" />
-                  {t('track.lookup.submit')}
-                </button>
+                <div className="flex gap-2 sm:mt-[1.875rem]">
+                  <button type="submit" className="btn btn-primary">
+                    <Search aria-hidden="true" className="size-4" />
+                    {t('track.lookup.submit')}
+                  </button>
+                  {(input.trim() !== '' || ticket !== null || inputError) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInput('');
+                        setInputError(null);
+                        if (ticket) void navigate('/track', { replace: true });
+                      }}
+                      className="btn btn-secondary bg-surface"
+                    >
+                      <RotateCcw aria-hidden="true" className="size-4" />
+                      {t('track.phoneLookup.reset')}
+                    </button>
+                  )}
+                </div>
               </form>
             ) : (
               <form onSubmit={(e) => void onSubmitPhone(e)} noValidate className="space-y-4">
                 <p className="text-xs text-ink-soft">{t('track.phoneLookup.hint')}</p>
                 {phoneError && <Notice tone="alert" role="alert">{phoneError}</Notice>}
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label={t('track.phoneLookup.taluk')} required>
+                  <Field label={t('track.phoneLookup.phone')} required>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel-national"
+                      maxLength={16}
+                      placeholder="9876543210…"
+                      className="input tabular-nums"
+                      value={lookupPhone}
+                      onChange={(e) => {
+                        setLookupPhone(e.target.value);
+                        if (phoneError) setPhoneError(null);
+                      }}
+                    />
+                  </Field>
+                  <Field label={t('track.phoneLookup.taluk')} optionalLabel={t('common.optional')}>
                     <select
                       className="input"
                       value={lookupTaluk}
@@ -192,6 +231,7 @@ export default function TrackReport() {
                         setPhoneResults(null);
                       }}
                     >
+                      <option value="">{t('track.phoneLookup.allTaluks')}</option>
                       {VIJAYAPURA_TALUKS.map((tk) => (
                         <option key={tk.id} value={tk.id}>
                           {lang === 'kn' ? tk.name_kn : tk.name_en}
@@ -199,30 +239,32 @@ export default function TrackReport() {
                       ))}
                     </select>
                   </Field>
-                  <Field label={t('track.phoneLookup.phone')} required>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      autoComplete="tel-national"
-                      maxLength={16}
-                      placeholder="9845012345"
-                      className="input"
-                      value={lookupPhone}
-                      onChange={(e) => {
-                        setLookupPhone(e.target.value);
-                        if (phoneError) setPhoneError(null);
-                      }}
-                    />
-                  </Field>
                 </div>
-                <button type="submit" className="btn btn-primary btn-sm" disabled={phoneSearching}>
-                  {phoneSearching ? (
-                    <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-                  ) : (
-                    <Search aria-hidden="true" className="size-4" />
+                <div className="flex flex-wrap gap-2">
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={phoneSearching}>
+                    {phoneSearching ? (
+                      <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                    ) : (
+                      <Search aria-hidden="true" className="size-4" />
+                    )}
+                    {t('track.phoneLookup.submit')}
+                  </button>
+                  {(lookupPhone.trim() !== '' || lookupTaluk !== '' || phoneResults !== null || phoneError) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLookupPhone('');
+                        setLookupTaluk('');
+                        setPhoneResults(null);
+                        setPhoneError(null);
+                      }}
+                      className="btn btn-secondary btn-sm bg-surface"
+                    >
+                      <RotateCcw aria-hidden="true" className="size-3.5" />
+                      {t('track.phoneLookup.reset')}
+                    </button>
                   )}
-                  {t('track.phoneLookup.submit')}
-                </button>
+                </div>
 
                 {phoneResults && (
                   <div className="pt-2">
@@ -239,7 +281,7 @@ export default function TrackReport() {
                             return (
                               <li key={item.ticket_id}>
                                 <Link
-                                  to={`/resident/track/${item.ticket_id}`}
+                                  to={`/track/${item.ticket_id}`}
                                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-canvas"
                                 >
                                   <div className="min-w-0">
@@ -294,7 +336,7 @@ export default function TrackReport() {
                 {recent.map((r) => (
                   <li key={r.ticket}>
                     <Link
-                      to={`/resident/track/${r.ticket}`}
+                      to={`/track/${r.ticket}`}
                       className={`flex items-center gap-3 px-4 py-3.5 hover:bg-canvas ${
                         ticket === r.ticket ? 'bg-brand-50' : ''
                       }`}
@@ -344,8 +386,22 @@ export default function TrackReport() {
 
 function ReportView({ report, onChanged }: { report: TrackedReport; onChanged: () => void }) {
   const { t, lang, category, formatDate } = useI18n();
+  const { officer } = useSession();
   const [actionBanner, setActionBanner] = useState<'confirm' | 'reopen' | null>(null);
   const loc = formatLocationLabel(report, lang);
+
+  const showStaffShortcut =
+    Boolean(officer) ||
+    (typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'));
+
+  const reachedIdx = CITIZEN_STEPS.indexOf(report.status as CitizenStep);
+  const stageOwners: { step: CitizenStep; role: string }[] = [
+    { step: 'reported', role: t('track.owner.resident') },
+    { step: 'in_progress', role: t('track.owner.officer') },
+    { step: 'resolved', role: report.assigned_lineman_name ?? t('track.owner.field') },
+    { step: 'confirmed', role: t('track.owner.resident') },
+  ];
 
   return (
     <div className="space-y-6">
@@ -371,6 +427,62 @@ function ReportView({ report, onChanged }: { report: TrackedReport; onChanged: (
             <SlaBadge slaDueAt={report.sla_due_at} status={report.status} />
           </div>
         </div>
+
+        {/* Connected 4-Stage Responsibility Bar */}
+        {report.status !== 'rejected' && (
+          <ol className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {stageOwners.map((item, idx) => {
+              const done = idx <= reachedIdx;
+              const active =
+                (report.status === 'reported' && idx === 1) ||
+                (report.status === 'in_progress' && idx === 2) ||
+                (report.status === 'resolved' && idx === 3);
+              return (
+                <li
+                  key={item.step}
+                  className={`rounded-md border px-3 py-2 text-xs ${
+                    active
+                      ? 'border-brand-600 bg-brand-50 text-brand-800'
+                      : done
+                        ? 'border-ok-200 bg-ok-50/60 text-ok-700'
+                        : 'border-line bg-canvas/50 text-ink-faint'
+                  }`}
+                >
+                  <p className="flex items-center gap-1.5 font-bold">
+                    <span className="font-mono tabular-nums">{idx + 1}.</span>
+                    <span className="truncate">{t(`track.step.${item.step}` as TKey)}</span>
+                  </p>
+                  <p className="mt-0.5 truncate text-[11px] opacity-85">{item.role}</p>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {/* Direct Staff Console Handoff (for signed-in officers or localhost walkthroughs) */}
+        {showStaffShortcut && (report.status === 'reported' || report.status === 'in_progress') && (
+          <div className="mt-4 flex justify-end">
+            {report.status === 'reported' ? (
+              <Link
+                to={`/department/queue?ticket=${encodeURIComponent(report.ticket_id)}`}
+                className="btn btn-secondary btn-sm"
+              >
+                <Building2 aria-hidden="true" className="size-3.5 text-brand-700" />
+                <span>{t('track.openInDept')}</span>
+                <ArrowRight aria-hidden="true" className="size-3.5" />
+              </Link>
+            ) : (
+              <Link
+                to={`/department/field-workers?ticket=${encodeURIComponent(report.ticket_id)}`}
+                className="btn btn-secondary btn-sm"
+              >
+                <HardHat aria-hidden="true" className="size-3.5 text-brand-700" />
+                <span>{t('track.openInField')}</span>
+                <ArrowRight aria-hidden="true" className="size-3.5" />
+              </Link>
+            )}
+          </div>
+        )}
 
         <dl className="mt-5 grid gap-4 rounded-lg border border-line bg-canvas p-4 text-sm sm:grid-cols-2">
           <div>
@@ -453,6 +565,8 @@ function ReportView({ report, onChanged }: { report: TrackedReport; onChanged: (
             <img
               src={report.resolution_photo_url}
               alt={t('track.resolutionPhoto')}
+              width={640}
+              height={320}
               loading="lazy"
               className="max-h-80 w-full object-contain"
             />

@@ -4,7 +4,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import { z } from 'zod';
 import { LIMITS } from '../../shared/types';
-import { formatLocationLabel } from '../../shared/vijayapura';
+import { formatLocationLabel, getTaluk } from '../../shared/vijayapura';
 import { randomHex } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
 import { MEDIA_KEY_PATTERN, MEDIA_MIME, normaliseTicket, sniffImage } from '../lib/media';
@@ -137,7 +137,13 @@ adminRoutes.get('/me', (c) => c.json({ officer: publicOfficer(c.get('officer')) 
 
 // ---- Command Overview & SLA Analytics ---------------------------------------
 adminRoutes.get('/overview', async (c) => {
-  const scope = officerScope(c.get('officer'));
+  const officer = c.get('officer');
+  const queryTaluk = c.req.query('taluk');
+  const validTaluk = queryTaluk && getTaluk(queryTaluk) ? queryTaluk : undefined;
+  const scope: JurisdictionScope = {
+    taluk_id: officer.taluk_id ?? validTaluk ?? null,
+    ulb_id: officer.ulb_id,
+  };
   const stats = await getRepo(c).getOverview(
     scope,
     Number(c.env.HOTSPOT_THRESHOLD),
@@ -188,6 +194,13 @@ adminRoutes.patch('/linemen/:id', bodyLimit({ maxSize: 4 * 1024, onError: tooLar
     ...(parsed.data.active !== undefined ? { active: parsed.data.active } : {}),
   });
   return c.json(updated);
+});
+
+adminRoutes.delete('/linemen/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!z.uuid().safeParse(id).success) throw new ApiError(404, 'NOT_FOUND');
+  await getRepo(c).deleteLineman(id, officerScope(c.get('officer')));
+  return c.json({ ok: true });
 });
 
 // ---- Complaint Queue, CSV Export & Detail -----------------------------------

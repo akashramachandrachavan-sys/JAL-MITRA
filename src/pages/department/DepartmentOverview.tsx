@@ -3,16 +3,17 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
+  HardHat,
   Inbox,
-  Megaphone,
+  RotateCcw,
   ShieldAlert,
   Timer,
 } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { CATEGORIES } from '../../../shared/types';
-import { formatLocationLabel, getTaluk } from '../../../shared/vijayapura';
-import { AdvisoryBanner, CategoryIcon, Notice, Spinner } from '../../components/ui';
+import { formatLocationLabel, getTaluk, VIJAYAPURA_TALUKS } from '../../../shared/vijayapura';
+import { CategoryIcon, Notice, Spinner } from '../../components/ui';
 import { useI18n, type TKey } from '../../i18n';
 import { api } from '../../lib/api';
 import { useMeta, usePageTitle } from '../../lib/meta';
@@ -25,16 +26,16 @@ export default function DepartmentOverview() {
   const { officer, onUnauthenticated } = useDepartmentContext();
   usePageTitle(t('dept.nav.overview'));
 
-  const overview = useAsync(() => api.admin.overview(), [officer.email]);
+  const [selectedTaluk, setSelectedTaluk] = useState('');
+  const overview = useAsync(() => api.admin.overview(selectedTaluk || undefined), [officer.email, selectedTaluk]);
 
   useEffect(() => {
     if (overview.error?.status === 401) onUnauthenticated();
   }, [overview.error, onUnauthenticated]);
 
   const data = overview.data;
-  const maxCatCount = data
-    ? Math.max(1, ...CATEGORIES.map((c) => data.by_category[c] ?? 0))
-    : 1;
+  const maxCatCount = data ? Math.max(1, ...CATEGORIES.map((c) => data.by_category[c] ?? 0)) : 1;
+  const talukQuery = selectedTaluk ? `&taluk=${encodeURIComponent(selectedTaluk)}` : '';
 
   return (
     <div className="space-y-8">
@@ -43,11 +44,45 @@ export default function DepartmentOverview() {
           <h1 className="text-2xl font-bold sm:text-3xl">{t('dept.overview.title')}</h1>
           <p className="mt-1 text-sm text-ink-soft">{t('dept.overview.sub')}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Link to="/department/queue?status=overdue" className="btn btn-secondary btn-sm">
-            {t('dept.filter.overdue')}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label={t('dept.filter.taluk')}
+            value={selectedTaluk}
+            onChange={(e) => setSelectedTaluk(e.target.value)}
+            className="input min-h-10 w-auto min-w-44 text-sm"
+          >
+            <option value="">{t('dept.filter.allTaluks')}</option>
+            {VIJAYAPURA_TALUKS.map((tk) => (
+              <option key={tk.id} value={tk.id}>
+                {lang === 'kn' ? tk.name_kn : tk.name_en}
+              </option>
+            ))}
+          </select>
+
+          {selectedTaluk && (
+            <button
+              type="button"
+              onClick={() => setSelectedTaluk('')}
+              className="btn btn-secondary btn-sm"
+            >
+              <RotateCcw aria-hidden="true" className="size-3.5" />
+              {t('dept.filter.clearAll')}
+            </button>
+          )}
+
+          <Link
+            to={selectedTaluk ? `/department/field-workers?taluk=${encodeURIComponent(selectedTaluk)}` : '/department/field-workers'}
+            className="btn btn-secondary btn-sm"
+          >
+            <HardHat aria-hidden="true" className="size-4 text-brand-700" />
+            {t('dept.nav.staff')}
           </Link>
-          <Link to="/department/queue" className="btn btn-primary btn-sm">
+
+          <Link
+            to={selectedTaluk ? `/department/queue?taluk=${encodeURIComponent(selectedTaluk)}` : '/department/queue'}
+            className="btn btn-primary btn-sm"
+          >
             {t('dept.nav.queue')}
             <ArrowRight aria-hidden="true" className="size-4" />
           </Link>
@@ -66,39 +101,137 @@ export default function DepartmentOverview() {
 
       {data && (
         <>
-          {/* 5 Operational KPI Cards */}
+          {/* Live 4-Stage End-to-End Resolution Pipeline */}
+          <section className="card-tint p-5" aria-labelledby="pipeline-heading">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="pipeline-heading" className="text-xs font-bold uppercase tracking-wider text-brand-700">
+                {t('dept.pipeline.title')}
+              </h2>
+              <span className="text-xs font-medium text-ink-soft">
+                {t('dept.overview.kpi.avgHours')}:{' '}
+                <strong className="font-mono font-bold tabular-nums text-ink">
+                  {data.avg_resolution_hours !== null ? `${data.avg_resolution_hours}h` : '—'}
+                </strong>
+              </span>
+            </div>
+
+            <ol className="mt-3.5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <li>
+                <Link
+                  to={`/department/queue?status=reported${talukQuery}`}
+                  className="card group flex h-full items-center justify-between gap-3 p-4 transition-colors hover:border-brand-600"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-alert-700">{t('dept.pipeline.s1')}</p>
+                    <p className="mt-0.5 truncate text-xs text-ink-soft">{t('dept.pipeline.s1Sub')}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl font-bold tabular-nums text-ink">
+                      {formatNumber(data.by_status.reported ?? 0)}
+                    </span>
+                    <ArrowRight
+                      aria-hidden="true"
+                      className="size-4 text-ink-faint transition-transform group-hover:translate-x-0.5 group-hover:text-brand-700"
+                    />
+                  </div>
+                </Link>
+              </li>
+
+              <li>
+                <Link
+                  to={selectedTaluk ? `/department/field-workers?taluk=${encodeURIComponent(selectedTaluk)}` : '/department/field-workers'}
+                  className="card group flex h-full items-center justify-between gap-3 p-4 transition-colors hover:border-brand-600"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-warn-700">{t('dept.pipeline.s2')}</p>
+                    <p className="mt-0.5 truncate text-xs text-ink-soft">{t('dept.pipeline.s2Sub')}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl font-bold tabular-nums text-ink">
+                      {formatNumber(data.by_status.in_progress ?? 0)}
+                    </span>
+                    <ArrowRight
+                      aria-hidden="true"
+                      className="size-4 text-ink-faint transition-transform group-hover:translate-x-0.5 group-hover:text-brand-700"
+                    />
+                  </div>
+                </Link>
+              </li>
+
+              <li>
+                <Link
+                  to={`/department/queue?status=resolved${talukQuery}`}
+                  className="card group flex h-full items-center justify-between gap-3 p-4 transition-colors hover:border-brand-600"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-brand-700">{t('dept.pipeline.s3')}</p>
+                    <p className="mt-0.5 truncate text-xs text-ink-soft">{t('dept.pipeline.s3Sub')}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl font-bold tabular-nums text-ink">
+                      {formatNumber(data.by_status.resolved ?? 0)}
+                    </span>
+                    <ArrowRight
+                      aria-hidden="true"
+                      className="size-4 text-ink-faint transition-transform group-hover:translate-x-0.5 group-hover:text-brand-700"
+                    />
+                  </div>
+                </Link>
+              </li>
+
+              <li>
+                <Link
+                  to={`/department/queue?status=confirmed${talukQuery}`}
+                  className="card group flex h-full items-center justify-between gap-3 p-4 transition-colors hover:border-brand-600"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-ok-700">{t('dept.pipeline.s4')}</p>
+                    <p className="mt-0.5 truncate text-xs text-ink-soft">{t('dept.pipeline.s4Sub')}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl font-bold tabular-nums text-ok-700">
+                      {formatNumber(data.by_status.confirmed ?? 0)}
+                    </span>
+                    <ArrowRight
+                      aria-hidden="true"
+                      className="size-4 text-ink-faint transition-transform group-hover:translate-x-0.5 group-hover:text-brand-700"
+                    />
+                  </div>
+                </Link>
+              </li>
+            </ol>
+          </section>
+
+          {/* 5 Calm Operational KPI Cards */}
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
             <Link
-              to="/department/queue?status=open"
-              className="card-tint p-5 transition-colors hover:border-brand-600"
+              to={`/department/queue?status=open${talukQuery}`}
+              className="card p-5 transition-colors hover:border-brand-600"
             >
               <div className="flex items-center justify-between text-ink-soft">
                 <span className="text-xs font-semibold uppercase tracking-wide">{t('dept.overview.kpi.open')}</span>
-                <Inbox aria-hidden="true" className="size-4 text-brand-700" />
+                <span className="flex size-8 items-center justify-center rounded-md bg-brand-50 text-brand-700">
+                  <Inbox aria-hidden="true" className="size-4" />
+                </span>
               </div>
               <p className="mt-2 text-3xl font-bold tabular-nums text-ink">{formatNumber(data.open_total)}</p>
             </Link>
 
             <Link
-              to="/department/queue?status=overdue"
-              className={`rounded-lg border p-5 transition-colors ${
-                data.overdue_total > 0
-                  ? 'border-alert-200 bg-alert-50 hover:border-alert-700'
-                  : 'border-line bg-canvas hover:border-brand-600'
+              to={`/department/queue?status=overdue${talukQuery}`}
+              className={`card p-5 transition-colors ${
+                data.overdue_total > 0 ? 'border-alert-200 hover:border-alert-700' : 'hover:border-brand-600'
               }`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between text-ink-soft">
+                <span className="text-xs font-semibold uppercase tracking-wide">{t('dept.overview.kpi.overdue')}</span>
                 <span
-                  className={`text-xs font-semibold uppercase tracking-wide ${
-                    data.overdue_total > 0 ? 'text-alert-700' : 'text-ink-soft'
+                  className={`flex size-8 items-center justify-center rounded-md ${
+                    data.overdue_total > 0 ? 'bg-alert-50 text-alert-700' : 'bg-canvas text-ink-soft'
                   }`}
                 >
-                  {t('dept.overview.kpi.overdue')}
+                  <Clock aria-hidden="true" className="size-4" />
                 </span>
-                <Clock
-                  aria-hidden="true"
-                  className={`size-4 ${data.overdue_total > 0 ? 'text-alert-700' : 'text-brand-700'}`}
-                />
               </div>
               <p
                 className={`mt-2 text-3xl font-bold tabular-nums ${
@@ -110,25 +243,20 @@ export default function DepartmentOverview() {
             </Link>
 
             <Link
-              to="/department/queue?status=open&sort=urgent"
-              className={`rounded-lg border p-5 transition-colors ${
-                data.critical_open > 0
-                  ? 'border-warn-200 bg-warn-50 hover:border-warn-700'
-                  : 'border-line bg-canvas hover:border-brand-600'
+              to={`/department/queue?status=open&sort=urgent${talukQuery}`}
+              className={`card p-5 transition-colors ${
+                data.critical_open > 0 ? 'border-warn-200 hover:border-warn-700' : 'hover:border-brand-600'
               }`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between text-ink-soft">
+                <span className="text-xs font-semibold uppercase tracking-wide">{t('dept.overview.kpi.critical')}</span>
                 <span
-                  className={`text-xs font-semibold uppercase tracking-wide ${
-                    data.critical_open > 0 ? 'text-warn-700' : 'text-ink-soft'
+                  className={`flex size-8 items-center justify-center rounded-md ${
+                    data.critical_open > 0 ? 'bg-warn-50 text-warn-700' : 'bg-canvas text-ink-soft'
                   }`}
                 >
-                  {t('dept.overview.kpi.critical')}
+                  <ShieldAlert aria-hidden="true" className="size-4" />
                 </span>
-                <ShieldAlert
-                  aria-hidden="true"
-                  className={`size-4 ${data.critical_open > 0 ? 'text-warn-700' : 'text-brand-700'}`}
-                />
               </div>
               <p
                 className={`mt-2 text-3xl font-bold tabular-nums ${
@@ -140,22 +268,26 @@ export default function DepartmentOverview() {
             </Link>
 
             <Link
-              to="/department/queue?status=resolved"
-              className="rounded-lg border border-ok-200 bg-ok-50 p-5 transition-colors hover:border-ok-700"
+              to={`/department/queue?status=resolved${talukQuery}`}
+              className="card p-5 transition-colors hover:border-brand-600"
             >
-              <div className="flex items-center justify-between text-ok-700">
+              <div className="flex items-center justify-between text-ink-soft">
                 <span className="text-xs font-semibold uppercase tracking-wide">{t('dept.overview.kpi.resolved')}</span>
-                <CheckCircle2 aria-hidden="true" className="size-4" />
+                <span className="flex size-8 items-center justify-center rounded-md bg-ok-50 text-ok-700">
+                  <CheckCircle2 aria-hidden="true" className="size-4" />
+                </span>
               </div>
               <p className="mt-2 text-3xl font-bold tabular-nums text-ok-700">
                 {formatNumber(data.resolved_month)}
               </p>
             </Link>
 
-            <div className="card-tint p-5">
+            <div className="card p-5">
               <div className="flex items-center justify-between text-ink-soft">
                 <span className="text-xs font-semibold uppercase tracking-wide">{t('dept.overview.kpi.avgHours')}</span>
-                <Timer aria-hidden="true" className="size-4 text-brand-700" />
+                <span className="flex size-8 items-center justify-center rounded-md bg-brand-50 text-brand-700">
+                  <Timer aria-hidden="true" className="size-4" />
+                </span>
               </div>
               <p className="mt-2 text-3xl font-bold tabular-nums text-ink">
                 {data.avg_resolution_hours !== null ? `${data.avg_resolution_hours}h` : '—'}
@@ -163,96 +295,58 @@ export default function DepartmentOverview() {
             </div>
           </section>
 
-          {/* Hotspots + Advisories + Category Mix */}
-          <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-            <div className="space-y-6">
-              {/* Active Contamination Hotspots */}
-              <section className="card p-5 sm:p-6">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-base font-bold text-ink">
-                    <AlertTriangle aria-hidden="true" className="size-4 text-alert-700" />
-                    {t('dept.overview.hotspotsTitle')}
-                  </h2>
-                  <span className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-brand-700">
-                    {formatNumber(data.alerts.length)}
-                  </span>
-                </div>
+          {/* Hotspots + Category Breakdown (Public Advisories section removed per requirement) */}
+          <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
+            <section className="card p-5 sm:p-6">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-base font-bold text-ink">
+                  <AlertTriangle aria-hidden="true" className="size-4 text-alert-700" />
+                  {t('dept.overview.hotspotsTitle')}
+                </h2>
+                <span className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-brand-700">
+                  {formatNumber(data.alerts.length)}
+                </span>
+              </div>
 
-                {data.alerts.length === 0 ? (
-                  <p className="mt-3 text-sm text-ink-soft">{t('dept.overview.noHotspots')}</p>
-                ) : (
-                  <ul className="mt-4 space-y-3">
-                    {data.alerts.map((alert) => {
-                      const loc = formatLocationLabel(alert, lang);
-                      return (
-                        <li
-                          key={alert.location_key}
-                          className="rounded-lg border border-alert-200 bg-alert-50 p-4"
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                              <p className="font-semibold text-alert-700">
-                                {loc.primary} · {loc.secondary}
-                              </p>
-                              <p className="mt-0.5 text-xs text-ink-soft">
-                                {t('dept.alerts.row', {
-                                  location: loc.primary,
-                                  count: alert.recent,
-                                  days: meta?.hotspot.days ?? 7,
-                                })}
-                                {alert.top_category ? ` · ${category(alert.top_category)}` : ''}
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              <Link
-                                to={`/department/queue?location=${encodeURIComponent(alert.location_key)}&status=open`}
-                                className="btn btn-secondary btn-sm"
-                              >
-                                {t('dept.overview.inspectQueue')}
-                              </Link>
-                              <Link
-                                to={`/department/advisories?taluk=${encodeURIComponent(alert.taluk_id)}&location=${encodeURIComponent(alert.location_key)}`}
-                                className="btn btn-primary btn-sm"
-                              >
-                                {t('dept.overview.publishAdvisory')}
-                              </Link>
-                            </div>
+              {data.alerts.length === 0 ? (
+                <p className="mt-3 text-sm text-ink-soft">{t('dept.overview.noHotspots')}</p>
+              ) : (
+                <ul className="mt-4 space-y-3">
+                  {data.alerts.map((alert) => {
+                    const loc = formatLocationLabel(alert, lang);
+                    return (
+                      <li
+                        key={alert.location_key}
+                        className="rounded-lg border border-alert-200 bg-alert-50 p-4"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <p className="font-semibold text-alert-700">
+                              {loc.primary} · {loc.secondary}
+                            </p>
+                            <p className="mt-0.5 text-xs text-ink-soft">
+                              {t('dept.alerts.row', {
+                                location: loc.primary,
+                                count: alert.recent,
+                                days: meta?.hotspot.days ?? 7,
+                              })}
+                              {alert.top_category ? ` · ${category(alert.top_category)}` : ''}
+                            </p>
                           </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
+                          <Link
+                            to={`/department/queue?location=${encodeURIComponent(alert.location_key)}&status=open`}
+                            className="btn btn-secondary btn-sm bg-surface"
+                          >
+                            {t('dept.overview.inspectQueue')}
+                          </Link>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
 
-              {/* Active Official Advisories */}
-              <section className="card p-5 sm:p-6">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-base font-bold text-ink">
-                    <Megaphone aria-hidden="true" className="size-4 text-brand-700" />
-                    {t('dept.overview.advisoriesTitle')}
-                  </h2>
-                  <Link
-                    to="/department/advisories"
-                    className="text-xs font-semibold text-brand-700 hover:text-brand-800"
-                  >
-                    {t('dept.overview.manageAdvisories')} →
-                  </Link>
-                </div>
-
-                {data.active_advisories.length === 0 ? (
-                  <p className="mt-3 text-sm text-ink-soft">{t('dept.overview.noAdvisories')}</p>
-                ) : (
-                  <div className="mt-4 space-y-3">
-                    {data.active_advisories.map((adv) => (
-                      <AdvisoryBanner key={adv.id} advisory={adv} compact />
-                    ))}
-                  </div>
-                )}
-              </section>
-            </div>
-
-            {/* Category Breakdown */}
             <section className="card p-5 sm:p-6">
               <h2 className="text-base font-bold text-ink">{t('dept.overview.categoryTitle')}</h2>
               <ul className="mt-4 space-y-3.5">
@@ -262,8 +356,8 @@ export default function DepartmentOverview() {
                   return (
                     <li key={cat}>
                       <Link
-                        to={`/department/queue?category=${encodeURIComponent(cat)}&status=open`}
-                        className="group block rounded-md p-1.5 -mx-1.5 transition-colors hover:bg-canvas"
+                        to={`/department/queue?category=${encodeURIComponent(cat)}&status=open${talukQuery}`}
+                        className="group block -mx-1.5 rounded-md p-1.5 transition-colors hover:bg-canvas"
                       >
                         <div className="flex items-center justify-between gap-2 text-sm">
                           <span className="flex items-center gap-2 font-medium text-ink group-hover:text-brand-700">
@@ -276,7 +370,7 @@ export default function DepartmentOverview() {
                         </div>
                         <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-brand-50">
                           <div
-                            className="h-full rounded-full bg-brand-700 transition-all"
+                            className="h-full rounded-full bg-brand-700 transition-[width] duration-200"
                             style={{ width: `${count > 0 ? Math.max(6, pct) : 0}%` }}
                           />
                         </div>
@@ -313,13 +407,13 @@ export default function DepartmentOverview() {
                       <tr key={row.taluk_id} className="transition-colors hover:bg-canvas">
                         <td className="px-5 py-3 font-semibold text-ink">
                           <Link
-                            to={`/department/queue?taluk=${encodeURIComponent(row.taluk_id)}&status=open`}
+                            to={`/department/queue?taluk=${encodeURIComponent(row.taluk_id)}&status=all`}
                             className="hover:text-brand-700 hover:underline"
                           >
                             {name}
                           </Link>
                         </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold">
+                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums">
                           {formatNumber(row.open)}
                         </td>
                         <td className="px-4 py-3 text-right font-mono tabular-nums">
@@ -344,7 +438,12 @@ export default function DepartmentOverview() {
                           )}
                         </td>
                         <td className="px-5 py-3 text-right font-mono tabular-nums text-ink-soft">
-                          {formatNumber(row.linemen)}
+                          <Link
+                            to={`/department/field-workers?taluk=${encodeURIComponent(row.taluk_id)}`}
+                            className="text-brand-700 hover:underline"
+                          >
+                            {formatNumber(row.linemen)}
+                          </Link>
                         </td>
                       </tr>
                     );
@@ -359,5 +458,4 @@ export default function DepartmentOverview() {
   );
 }
 
-// Keep unused TKey import avoided if needed
 void (null as unknown as TKey);

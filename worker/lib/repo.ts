@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import {
   CATEGORIES,
   CONTAMINATION_CATEGORIES,
+  STATUSES,
   type AdminOverviewStats,
   type AdminReportDetail,
   type AdminReportList,
@@ -84,7 +85,7 @@ export interface Repo {
   createReport(input: CreateReportInput): Promise<'ok' | 'collision'>;
   getTrackedReport(ticket: string): Promise<TrackedReport | null>;
   getResolutionPhotoKey(ticket: string): Promise<string | null>;
-  findTicketsByPhone(phoneHash: string, talukId: string): Promise<CitizenTicketSummary[]>;
+  findTicketsByPhone(phoneHash: string, talukId?: string): Promise<CitizenTicketSummary[]>;
   citizenRespond(ticket: string, phoneHash: string, action: 'confirm' | 'reopen', note: string | null): Promise<string>;
   authenticateOfficer(email: string, password: string): Promise<OfficerRow>;
   getActiveOfficer(id: string): Promise<OfficerRow | null>;
@@ -92,6 +93,7 @@ export interface Repo {
   listLinemen(scope: JurisdictionScope, includeInactive: boolean): Promise<Lineman[]>;
   createLineman(input: { name: string; phone: string; taluk_id: string; ulb_id: string | null }): Promise<Lineman>;
   patchLineman(id: string, scope: JurisdictionScope, patch: { name?: string; phone?: string; active?: boolean }): Promise<Lineman>;
+  deleteLineman(id: string, scope: JurisdictionScope): Promise<void>;
   listAdminReports(params: ListReportsParams): Promise<AdminReportList>;
   getAdminReport(ticket: string): Promise<AdminReportDetail | null>;
   updateReport(params: UpdateReportParams): Promise<void>;
@@ -328,13 +330,12 @@ function createSupabaseRepo(env: Env): Repo {
     },
 
     async findTicketsByPhone(phoneHash, talukId) {
-      const { data, error } = await db
+      let q = db
         .from('reports')
         .select('ticket_id,location_key,taluk_id,area_type,ulb_id,ward_no,village_name,category,status,priority,created_at')
-        .eq('phone_hash', phoneHash)
-        .eq('taluk_id', talukId)
-        .order('created_at', { ascending: false })
-        .limit(15);
+        .eq('phone_hash', phoneHash);
+      if (talukId) q = q.eq('taluk_id', talukId);
+      const { data, error } = await q.order('created_at', { ascending: false }).limit(20);
       if (error) throw error;
       return (data ?? []) as CitizenTicketSummary[];
     },
@@ -500,6 +501,22 @@ function createSupabaseRepo(env: Env): Repo {
         .single();
       if (error) throw error;
       return { ...(data as Omit<Lineman, 'open_count'>), open_count: 0 };
+    },
+
+    async deleteLineman(id, scope) {
+      const { data: existing, error: fetchErr } = await db
+        .from('linemen')
+        .select('id,taluk_id')
+        .eq('id', id)
+        .maybeSingle();
+      if (fetchErr) throw fetchErr;
+      if (!existing) throw new ApiError(404, 'NOT_FOUND');
+      if (scope.taluk_id && existing.taluk_id !== scope.taluk_id) {
+        throw new ApiError(403, 'FORBIDDEN_JURISDICTION');
+      }
+      await db.from('reports').update({ assigned_to: null }).eq('assigned_to', id).in('status', ['reported', 'in_progress']);
+      const { error } = await db.from('linemen').delete().eq('id', id);
+      if (error) throw error;
     },
 
     async listAdminReports(params) {
@@ -709,10 +726,12 @@ export function computeOverviewStats(
   let resDurationSumMs = 0;
   let resDurationCount = 0;
 
+  const by_status = Object.fromEntries(STATUSES.map((s) => [s, 0])) as Record<Status, number>;
   const by_category = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<Category, number>;
   const clusterMap = new Map<string, typeof reports>();
 
   for (const r of reports) {
+    by_status[r.status] = (by_status[r.status] ?? 0) + 1;
     const isOpen = r.status === 'reported' || r.status === 'in_progress';
     if (isOpen) {
       open_total += 1;
@@ -786,6 +805,7 @@ export function computeOverviewStats(
     resolved_month,
     avg_resolution_hours:
       resDurationCount > 0 ? Number((resDurationSumMs / resDurationCount / 3_600_000).toFixed(1)) : null,
+    by_status,
     by_category,
     by_taluk,
     alerts,

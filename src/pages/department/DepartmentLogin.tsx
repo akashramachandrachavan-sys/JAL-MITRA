@@ -1,6 +1,6 @@
-import { ArrowLeft, Building2, Eye, EyeOff, LoaderCircle, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Building2, Eye, EyeOff, House, LoaderCircle, Lock, ShieldCheck } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { Brand, LanguageToggle } from '../../components/Brand';
 import { Field } from '../../components/Field';
 import { Notice } from '../../components/ui';
@@ -16,7 +16,11 @@ export default function DepartmentLogin() {
   const { meta } = useMeta();
   const { officer, status, login } = useSession();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   usePageTitle(t('dept.login.title'));
+
+  const rawNext = searchParams.get('next') ?? '';
+  const safeNext = rawNext.startsWith('/department') && !rawNext.startsWith('//') ? rawNext : '/department';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -29,7 +33,7 @@ export default function DepartmentLogin() {
   const errorSummaryRef = useRef<HTMLDivElement>(null);
 
   if (status === 'authenticated' && officer) {
-    return <Navigate to="/department" replace />;
+    return <Navigate to={safeNext} replace />;
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -51,7 +55,7 @@ export default function DepartmentLogin() {
     setSubmitting(true);
     try {
       await login(trimmedEmail, password);
-      void navigate('/department', { replace: true });
+      void navigate(safeNext, { replace: true });
     } catch (err) {
       const code = err instanceof ApiClientError ? err.code : 'INTERNAL';
       const key = `err.${code}` as TKey;
@@ -78,11 +82,32 @@ export default function DepartmentLogin() {
   return (
     <div className="flex min-h-dvh flex-col bg-surface">
       <header className="border-b border-line bg-surface">
-        <div className="page-shell flex h-16 items-center justify-between">
-          <Link to="/" aria-label={t('nav.overview')}>
+        <div className="page-shell flex h-16 items-center justify-between gap-3">
+          <Link to="/" aria-label={t('portal.resident')}>
             <Brand subtitle={village} />
           </Link>
-          <LanguageToggle />
+          <div className="flex items-center gap-2">
+            <LanguageToggle />
+            <div
+              role="group"
+              aria-label={t('nav.switchRole')}
+              className="hidden items-center rounded-md border border-line bg-canvas p-0.5 sm:inline-flex"
+            >
+              <Link
+                to="/"
+                className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-semibold text-ink-soft transition-colors hover:text-ink"
+              >
+                <House aria-hidden="true" className="size-3.5 text-brand-700" />
+                <span>{t('portal.resident')}</span>
+              </Link>
+              <span
+                aria-current="true"
+                className="rounded bg-surface px-2.5 py-1.5 text-xs font-semibold text-brand-700 shadow-2xs"
+              >
+                {t('portal.department')}
+              </span>
+            </div>
+          </div>
         </div>
       </header>
 
@@ -91,11 +116,11 @@ export default function DepartmentLogin() {
           {/* Left column: Light-blue department operations brief */}
           <div className="card-tint p-7 sm:p-10">
             <Link
-              to="/portal"
+              to="/"
               className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:text-brand-800"
             >
               <ArrowLeft aria-hidden="true" className="size-4" />
-              {t('dept.login.back')}
+              {t('portal.resident')}
             </Link>
 
             <div className="mt-6 inline-flex items-center gap-2 rounded-md border border-brand-100 bg-surface px-3 py-1 text-xs font-semibold text-brand-700">
@@ -135,7 +160,7 @@ export default function DepartmentLogin() {
                     className="rounded-md border border-line bg-canvas p-2.5 text-left transition-colors hover:border-brand-600"
                   >
                     <p className="font-mono font-semibold text-ink">bagewadi@jalmitra.local</p>
-                    <p className="mt-0.5 text-ink-soft">{t('dept.login.devTaluk')}</p>
+                    <p className="mt-0.5 text-ink-soft">{t('dept.login.devDistrict')}</p>
                   </button>
                 </div>
               </div>

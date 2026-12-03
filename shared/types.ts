@@ -206,6 +206,7 @@ export interface AdminOverviewStats {
   critical_open: number;
   resolved_month: number;
   avg_resolution_hours: number | null;
+  by_status: Record<Status, number>;
   by_category: Record<Category, number>;
   by_taluk: {
     taluk_id: string;

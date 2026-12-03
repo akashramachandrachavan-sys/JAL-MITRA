@@ -1,3 +1,4 @@
+import { RotateCcw } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { CATEGORIES, type Category, type Status } from '../../../shared/types';
@@ -15,13 +16,13 @@ type MapStatus = Status | 'open' | 'overdue' | 'all';
 
 export default function DepartmentMapView() {
   const { t, lang, category, formatNumber } = useI18n();
-  const { officer, linemen, onUnauthenticated } = useDepartmentContext();
+  const { linemen, reloadLinemen, onUnauthenticated } = useDepartmentContext();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
   usePageTitle(t('dept.map.title'));
 
-  const talukFilter = officer.taluk_id ?? searchParams.get('taluk') ?? '';
+  const talukFilter = searchParams.get('taluk') ?? '';
   const catParam = searchParams.get('category') ?? '';
   const categoryFilter: Category | '' = (CATEGORIES as readonly string[]).includes(catParam)
     ? (catParam as Category)
@@ -93,12 +94,11 @@ export default function DepartmentMapView() {
           <select
             aria-label={t('dept.filter.taluk')}
             className="input min-h-10 w-auto min-w-44 text-sm"
-            disabled={Boolean(officer.taluk_id)}
             value={talukFilter}
             onChange={(e) => updateParam('taluk', e.target.value)}
           >
-            {!officer.taluk_id && <option value="">{t('dept.filter.allTaluks')}</option>}
-            {VIJAYAPURA_TALUKS.filter((tk) => !officer.taluk_id || tk.id === officer.taluk_id).map((tk) => (
+            <option value="">{t('dept.filter.allTaluks')}</option>
+            {VIJAYAPURA_TALUKS.map((tk) => (
               <option key={tk.id} value={tk.id}>
                 {lang === 'kn' ? tk.name_kn : tk.name_en}
               </option>
@@ -132,6 +132,17 @@ export default function DepartmentMapView() {
             <option value="resolved">{t('status.resolved')}</option>
             <option value="all">{t('dept.filter.all')}</option>
           </select>
+
+          {(talukFilter || categoryFilter || statusFilter !== 'open') && (
+            <button
+              type="button"
+              onClick={() => setSearchParams(new URLSearchParams(), { replace: true })}
+              className="btn btn-secondary btn-sm bg-surface"
+            >
+              <RotateCcw aria-hidden="true" className="size-3.5" />
+              {t('dept.filter.clearAll')}
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-4 text-xs text-ink-soft">
@@ -179,7 +190,10 @@ export default function DepartmentMapView() {
           ticket={selectedTicket}
           linemen={linemen}
           onClose={closeTicket}
-          onUpdated={reports.reload}
+          onUpdated={() => {
+            reports.reload();
+            reloadLinemen();
+          }}
           onUnauthenticated={onUnauthenticated}
         />
       )}

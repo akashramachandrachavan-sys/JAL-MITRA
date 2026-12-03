@@ -1,14 +1,19 @@
 import {
+  ArrowUpRight,
   Camera,
+  CheckCircle2,
   ExternalLink,
   FlaskConical,
+  HardHat,
   LoaderCircle,
   MapPin,
   MessageSquare,
   Phone,
   Trash2,
+  Upload,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { LIMITS, type Lineman, type TurbidityLevel } from '../../../shared/types';
 import { formatLocationLabel, getTaluk } from '../../../shared/vijayapura';
 import { Field } from '../../components/Field';
@@ -30,6 +35,8 @@ import { useAsync } from '../../lib/use-async';
 interface ReportDetailSheetProps {
   ticket: string;
   linemen: Lineman[];
+  context?: 'triage' | 'field';
+  initialMode?: AdminUpdateAction;
   onClose: () => void;
   onUpdated: () => void;
   onUnauthenticated: () => void;
@@ -43,24 +50,31 @@ function cleanPhoneDigits(phone: string): string {
 export function ReportDetailSheet({
   ticket,
   linemen,
+  context = 'triage',
+  initialMode,
   onClose,
   onUpdated,
   onUnauthenticated,
 }: ReportDetailSheetProps) {
   const { t, lang, category, formatDate } = useI18n();
+  const uploadInputId = useId();
 
   const detail = useAsync(() => api.admin.report(ticket), [ticket]);
-  const [mode, setMode] = useState<AdminUpdateAction>('start');
+  const [mode, setMode] = useState<AdminUpdateAction>(
+    initialMode ?? (context === 'field' ? 'resolve' : 'start'),
+  );
   const [assigneeId, setAssigneeId] = useState('');
   const [remark, setRemark] = useState('');
 
-  // Optional resolution proof photo ("After" photo)
+  // After-work resolution proof photo state
   const [afterPhoto, setAfterPhoto] = useState<Blob | null>(null);
+  const [afterPhotoName, setAfterPhotoName] = useState<string>('');
   const [afterPreview, setAfterPreview] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   // Optional FTK water quality readings
-  const [showFtk, setShowFtk] = useState(false);
+  const [showFtk, setShowFtk] = useState(context === 'field' || initialMode === 'resolve');
   const [ftkPh, setFtkPh] = useState('');
   const [ftkChlorine, setFtkChlorine] = useState('');
   const [ftkTurbidity, setFtkTurbidity] = useState<'' | TurbidityLevel>('');
@@ -80,7 +94,13 @@ export function ReportDetailSheet({
 
   useEffect(() => {
     if (!detail.data) return;
-    if (detail.data.status === 'reported') {
+    if (initialMode) {
+      if (detail.data.status === 'reported' && initialMode === 'resolve') {
+        setMode('resolve');
+      } else {
+        setMode(initialMode);
+      }
+    } else if (detail.data.status === 'reported') {
       setMode('start');
     } else if (detail.data.status === 'in_progress') {
       setMode('resolve');
@@ -89,8 +109,15 @@ export function ReportDetailSheet({
     if (detail.data.assigned_to) {
       setAssigneeId(detail.data.assigned_to);
     } else {
-      const matching = linemen.find((l) => l.active && l.taluk_id === detail.data!.taluk_id);
-      setAssigneeId(matching?.id ?? '');
+      const candidates = linemen
+        .filter((l) => l.active && l.taluk_id === detail.data!.taluk_id)
+        .sort((a, b) => {
+          const aExact = detail.data!.ulb_id && a.ulb_id === detail.data!.ulb_id ? 0 : 1;
+          const bExact = detail.data!.ulb_id && b.ulb_id === detail.data!.ulb_id ? 0 : 1;
+          return aExact - bExact || a.open_count - b.open_count;
+        });
+      const fallback = linemen.find((l) => l.active);
+      setAssigneeId(candidates[0]?.id ?? fallback?.id ?? '');
     }
 
     if (detail.data.ftk) {
@@ -99,7 +126,7 @@ export function ReportDetailSheet({
       setFtkTurbidity(detail.data.ftk.turbidity ?? '');
       setFtkLabId(detail.data.ftk.lab_sample_id ?? '');
     }
-  }, [detail.data, linemen]);
+  }, [detail.data, linemen, initialMode]);
 
   useEffect(() => {
     return () => {
@@ -110,14 +137,14 @@ export function ReportDetailSheet({
   const data = detail.data;
   const canEdit = data?.status === 'reported' || data?.status === 'in_progress';
 
-  async function onPickAfterPhoto(e: ChangeEvent<HTMLInputElement>) {
+  async function processPickedFile(file: File | undefined) {
     setPhotoError(null);
-    const file = e.target.files?.[0];
     if (!file) return;
     try {
       const blob = await prepareImage(file);
       if (afterPreview) URL.revokeObjectURL(afterPreview);
       setAfterPhoto(blob);
+      setAfterPhotoName(file.name || 'repair-proof.jpg');
       setAfterPreview(URL.createObjectURL(blob));
     } catch (err) {
       const code = err instanceof Error ? err.message : 'failed';
@@ -126,9 +153,21 @@ export function ReportDetailSheet({
     }
   }
 
+  function onPickAfterPhoto(e: ChangeEvent<HTMLInputElement>) {
+    void processPickedFile(e.target.files?.[0]);
+  }
+
+  function onDropAfterPhoto(e: DragEvent<HTMLLabelElement>) {
+    e.preventDefault();
+    setDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    void processPickedFile(file);
+  }
+
   function removeAfterPhoto() {
     if (afterPreview) URL.revokeObjectURL(afterPreview);
     setAfterPhoto(null);
+    setAfterPhotoName('');
     setAfterPreview(null);
     setPhotoError(null);
     if (fileRef.current) fileRef.current.value = '';
@@ -139,14 +178,32 @@ export function ReportDetailSheet({
     if (!data || !canEdit || saving) return;
     setSaveError(null);
     setSavedBanner(false);
+    setPhotoError(null);
 
+    const chosenWorker = linemen.find((l) => l.id === assigneeId);
     const needAssignee = mode === 'start' && !assigneeId && !data.assigned_to;
-    const trimmedRemark = remark.trim();
-    const badRemark = trimmedRemark.length < 5;
+
+    // Require uploading a repair proof photo when resolving (unless already attached)
+    const missingProofPhoto = mode === 'resolve' && !afterPhoto && !data.has_resolution_photo;
+
+    // Auto-fill clean official note if left empty during Assign or Resolve; require explicit reason only for Reject/Progress
+    let finalRemark = remark.trim();
+    if (!finalRemark) {
+      if (mode === 'start' && chosenWorker) {
+        finalRemark = `Assigned field worker ${chosenWorker.name} for on-site inspection and repair.`;
+      } else if (mode === 'resolve') {
+        finalRemark = chosenWorker
+          ? `Field repair completed by ${chosenWorker.name} and verified with uploaded proof photo.`
+          : 'Field repair completed and verified with uploaded proof photo.';
+      }
+    }
+    const badRemark = finalRemark.length < 3;
 
     setAssigneeError(needAssignee ? t('err.ASSIGNEE_REQUIRED') : null);
     setRemarkError(badRemark ? t('dept.detail.remarkHint') : null);
-    if (needAssignee || badRemark) {
+    if (missingProofPhoto) setPhotoError(t('dept.detail.photoRequiredErr'));
+
+    if (needAssignee || badRemark || missingProofPhoto) {
       requestAnimationFrame(() => errorRef.current?.focus());
       return;
     }
@@ -159,21 +216,22 @@ export function ReportDetailSheet({
       const cleanTurb = ftkTurbidity || undefined;
 
       if (mode === 'resolve' && afterPhoto) {
+        const ext = afterPhoto.type === 'image/png' ? 'png' : afterPhoto.type === 'image/webp' ? 'webp' : 'jpg';
         const form = new FormData();
         form.set('action', 'resolve');
-        form.set('remark', trimmedRemark);
+        form.set('remark', finalRemark);
         if (assigneeId) form.set('assignee_id', assigneeId);
         if (parsedPh !== undefined && !Number.isNaN(parsedPh)) form.set('ftk_ph', String(parsedPh));
         if (parsedChl !== undefined && !Number.isNaN(parsedChl)) form.set('ftk_chlorine_ppm', String(parsedChl));
         if (cleanTurb) form.set('ftk_turbidity', cleanTurb);
         if (cleanLab) form.set('ftk_lab_sample_id', cleanLab);
-        form.set('resolution_photo', afterPhoto, 'resolution.jpg');
+        form.set('resolution_photo', afterPhoto, `resolution.${ext}`);
         await api.admin.update(ticket, form);
       } else {
         await api.admin.update(ticket, {
           action: mode,
           ...(mode !== 'reject' && assigneeId ? { assignee_id: assigneeId } : {}),
-          remark: trimmedRemark,
+          remark: finalRemark,
           ...(mode !== 'reject' && parsedPh !== undefined && !Number.isNaN(parsedPh) ? { ftk_ph: parsedPh } : {}),
           ...(mode !== 'reject' && parsedChl !== undefined && !Number.isNaN(parsedChl)
             ? { ftk_chlorine_ppm: parsedChl }
@@ -204,6 +262,19 @@ export function ReportDetailSheet({
 
   const loc = data ? formatLocationLabel(data, lang) : null;
   const activeLinemen = linemen.filter((l) => l.active);
+  const { localWorkers, otherWorkers } = useMemo(() => {
+    if (!data) return { localWorkers: activeLinemen, otherWorkers: [] as Lineman[] };
+    const local = activeLinemen
+      .filter((l) => l.taluk_id === data.taluk_id)
+      .sort((a, b) => {
+        const aExact = data.ulb_id && a.ulb_id === data.ulb_id ? 0 : 1;
+        const bExact = data.ulb_id && b.ulb_id === data.ulb_id ? 0 : 1;
+        return aExact - bExact || a.open_count - b.open_count;
+      });
+    const other = activeLinemen.filter((l) => l.taluk_id !== data.taluk_id);
+    return { localWorkers: local, otherWorkers: other };
+  }, [activeLinemen, data]);
+
   const selectedLineman =
     (assigneeId ? linemen.find((l) => l.id === assigneeId) : undefined) ??
     (data?.assigned_to ? linemen.find((l) => l.id === data.assigned_to) : undefined);
@@ -229,6 +300,7 @@ export function ReportDetailSheet({
     data?.status === 'reported'
       ? [
           { id: 'start', label: t('dept.detail.modeStart') },
+          { id: 'resolve', label: t('dept.detail.modeResolve') },
           { id: 'reject', label: t('dept.detail.modeReject') },
         ]
       : data?.status === 'in_progress'
@@ -259,7 +331,26 @@ export function ReportDetailSheet({
               <PriorityBadge priority={data.priority} />
               <SlaBadge slaDueAt={data.sla_due_at} status={data.status} />
             </div>
-            <span className="text-xs text-ink-faint">{formatDate(data.created_at, true)}</span>
+            <div className="flex items-center gap-3 text-xs">
+              {context !== 'field' && data.status === 'in_progress' && (
+                <Link
+                  to={`/department/field-workers?ticket=${encodeURIComponent(data.ticket_id)}`}
+                  onClick={onClose}
+                  className="inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline"
+                >
+                  <HardHat aria-hidden="true" className="size-3.5" />
+                  {t('dept.detail.openFieldConsole')}
+                </Link>
+              )}
+              <Link
+                to={`/track/${data.ticket_id}`}
+                onClick={onClose}
+                className="inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline"
+              >
+                <span>{t('dept.detail.viewResidentTrack')}</span>
+                <ArrowUpRight aria-hidden="true" className="size-3.5" />
+              </Link>
+            </div>
           </div>
 
           {savedBanner && <Notice tone="ok" role="status" title={t('dept.detail.saved')} />}
@@ -332,10 +423,10 @@ export function ReportDetailSheet({
               <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-bold text-ink">{selectedLineman.name}</p>
-                  <p className="font-mono text-xs text-ink-soft">{selectedLineman.phone}</p>
+                  <p className="font-mono text-xs tabular-nums text-ink-soft">{selectedLineman.phone}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <a href={`tel:${selectedLineman.phone}`} className="btn btn-secondary btn-sm">
+                  <a href={`tel:${selectedLineman.phone}`} className="btn btn-secondary btn-sm bg-surface">
                     <Phone aria-hidden="true" className="size-3.5" />
                     {t('dept.detail.callLineman')}
                   </a>
@@ -360,9 +451,9 @@ export function ReportDetailSheet({
             <div className={`grid gap-4 ${data.photo_url && data.resolution_photo_url ? 'sm:grid-cols-2' : ''}`}>
               {data.photo_url && (
                 <section>
-                  <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">
                     {t('dept.detail.beforePhoto')}
-                  </h2>
+                  </h3>
                   <a
                     href={data.photo_url}
                     target="_blank"
@@ -372,6 +463,8 @@ export function ReportDetailSheet({
                     <img
                       src={data.photo_url}
                       alt={t('dept.detail.beforePhoto')}
+                      width={480}
+                      height={224}
                       loading="lazy"
                       className="max-h-56 w-full object-contain"
                     />
@@ -380,9 +473,9 @@ export function ReportDetailSheet({
               )}
               {data.resolution_photo_url && (
                 <section>
-                  <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ok-700">
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ok-700">
                     {t('dept.detail.afterPhoto')}
-                  </h2>
+                  </h3>
                   <a
                     href={data.resolution_photo_url}
                     target="_blank"
@@ -392,6 +485,8 @@ export function ReportDetailSheet({
                     <img
                       src={data.resolution_photo_url}
                       alt={t('dept.detail.afterPhoto')}
+                      width={480}
+                      height={224}
                       loading="lazy"
                       className="max-h-56 w-full object-contain"
                     />
@@ -401,10 +496,9 @@ export function ReportDetailSheet({
             </div>
           )}
 
-          {/* Recorded FTK Water Quality Readings */}
           {data.ftk && <FtkCard ftk={data.ftk} />}
 
-          {/* Officer Action Form */}
+          {/* Officer / Field Worker Action Form */}
           {canEdit ? (
             <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4 rounded-lg border border-line p-4">
               <div>
@@ -419,6 +513,8 @@ export function ReportDetailSheet({
                       onClick={() => {
                         setMode(m.id);
                         setAssigneeError(null);
+                        setRemarkError(null);
+                        setPhotoError(null);
                         setSaveError(null);
                       }}
                       className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${
@@ -460,81 +556,135 @@ export function ReportDetailSheet({
                     }}
                   >
                     <option value="">{t('dept.detail.assignPlaceholder')}</option>
-                    {activeLinemen.map((l) => {
-                      const tk = l.taluk_id ? getTaluk(l.taluk_id) : undefined;
-                      const tkLabel = tk ? (lang === 'kn' ? tk.name_kn : tk.name_en) : '';
-                      return (
-                        <option key={l.id} value={l.id}>
-                          {l.name}
-                          {tkLabel ? ` (${tkLabel})` : ''} · {l.open_count} open
-                        </option>
-                      );
-                    })}
+                    {localWorkers.length > 0 && (
+                      <optgroup label={t('dept.detail.localWorkersGroup')}>
+                        {localWorkers.map((l) => {
+                          const tk = l.taluk_id ? getTaluk(l.taluk_id) : undefined;
+                          const tkLabel = tk ? (lang === 'kn' ? tk.name_kn : tk.name_en) : '';
+                          return (
+                            <option key={l.id} value={l.id}>
+                              {l.name}
+                              {tkLabel ? ` (${tkLabel})` : ''} · {l.open_count} open
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                    )}
+                    {otherWorkers.length > 0 && (
+                      <optgroup label={t('dept.detail.otherWorkersGroup')}>
+                        {otherWorkers.map((l) => {
+                          const tk = l.taluk_id ? getTaluk(l.taluk_id) : undefined;
+                          const tkLabel = tk ? (lang === 'kn' ? tk.name_kn : tk.name_en) : '';
+                          return (
+                            <option key={l.id} value={l.id}>
+                              {l.name}
+                              {tkLabel ? ` (${tkLabel})` : ''} · {l.open_count} open
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                    )}
                   </select>
                 </Field>
               )}
 
+              {/* Prominent Repair Proof Photo Upload Section */}
+              {mode === 'resolve' && (
+                <div className="space-y-2.5 rounded-lg border-2 border-dashed border-brand-600/50 bg-brand-50/40 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-ink">{t('dept.detail.afterPhotoLabel')}</span>
+                    {afterPhoto && (
+                      <span className="inline-flex items-center gap-1 rounded bg-ok-50 px-2 py-0.5 text-xs font-semibold text-ok-700">
+                        <CheckCircle2 aria-hidden="true" className="size-3.5" />
+                        {(afterPhoto.size / 1024).toFixed(0)} KB
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-ink-soft">{t('dept.detail.afterPhotoHint')}</p>
+
+                  <input
+                    ref={fileRef}
+                    id={uploadInputId}
+                    type="file"
+                    accept={ACCEPTED_TYPES.join(',')}
+                    onChange={onPickAfterPhoto}
+                    className="visually-hidden"
+                  />
+
+                  {afterPreview ? (
+                    <div className="space-y-3 rounded-lg border border-line bg-surface p-3">
+                      <img
+                        src={afterPreview}
+                        alt={t('dept.detail.afterPhoto')}
+                        width={480}
+                        height={180}
+                        className="max-h-48 w-full rounded-md object-contain"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="truncate font-mono text-xs text-ink-soft">{afterPhotoName}</span>
+                        <div className="flex gap-2">
+                          <label htmlFor={uploadInputId} className="btn btn-secondary btn-sm cursor-pointer">
+                            <Camera aria-hidden="true" className="size-3.5 text-brand-700" />
+                            {t('report.photo.change')}
+                          </label>
+                          <button type="button" onClick={removeAfterPhoto} className="btn btn-secondary btn-sm">
+                            <Trash2 aria-hidden="true" className="size-3.5 text-alert-700" />
+                            {t('report.photo.remove')}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <label
+                      htmlFor={uploadInputId}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragging(true);
+                      }}
+                      onDragLeave={() => setDragging(false)}
+                      onDrop={onDropAfterPhoto}
+                      className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-line bg-surface px-4 py-6 text-center transition-colors hover:border-brand-700 hover:bg-brand-50/40 ${
+                        dragging ? 'border-brand-700 bg-brand-50' : ''
+                      }`}
+                    >
+                      <span className="flex size-10 items-center justify-center rounded-full bg-brand-50 text-brand-700">
+                        <Upload aria-hidden="true" className="size-5" />
+                      </span>
+                      <span className="text-sm font-semibold text-brand-700">{t('dept.detail.uploadPrompt')}</span>
+                    </label>
+                  )}
+
+                  {photoError && (
+                    <p role="alert" className="text-xs font-semibold text-alert-700">
+                      {photoError}
+                    </p>
+                  )}
+                </div>
+              )}
+
               <Field
                 label={t('dept.detail.remark')}
-                required
-                hint={`${t('dept.detail.remarkHint')} ${remark.length}/${LIMITS.remark}`}
+                required={mode === 'progress' || mode === 'reject'}
+                optionalLabel={mode === 'start' || mode === 'resolve' ? t('common.optional') : undefined}
+                hint={
+                  mode === 'start' || mode === 'resolve'
+                    ? t('dept.detail.remarkOptionalHint')
+                    : `${t('dept.detail.remarkHint')} ${remark.length}/${LIMITS.remark}`
+                }
                 error={remarkError}
               >
                 <textarea
                   name="remark"
-                  required
-                  minLength={5}
                   maxLength={LIMITS.remark}
-                  rows={3}
+                  rows={2}
                   className="input"
                   value={remark}
                   onChange={(e) => {
                     setRemark(e.target.value);
-                    if (remarkError && e.target.value.trim().length >= 5) setRemarkError(null);
+                    if (remarkError && e.target.value.trim().length >= 3) setRemarkError(null);
                   }}
                 />
               </Field>
-
-              {/* Resolution "After" Photo Upload */}
-              {mode === 'resolve' && (
-                <div className="space-y-2 rounded-md border border-line bg-canvas p-3.5">
-                  <p className="text-xs font-semibold text-ink">
-                    {t('dept.detail.afterPhotoLabel')}{' '}
-                    <span className="font-normal text-ink-faint">({t('common.optional')})</span>
-                  </p>
-                  <p className="text-xs text-ink-faint">{t('dept.detail.afterPhotoHint')}</p>
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    accept={ACCEPTED_TYPES.join(',')}
-                    onChange={(e) => void onPickAfterPhoto(e)}
-                    className="sr-only"
-                  />
-                  {afterPreview ? (
-                    <div className="space-y-2">
-                      <img
-                        src={afterPreview}
-                        alt={t('dept.detail.afterPhoto')}
-                        className="max-h-40 w-full rounded-md border border-line bg-surface object-contain"
-                      />
-                      <button type="button" onClick={removeAfterPhoto} className="btn btn-secondary btn-sm">
-                        <Trash2 aria-hidden="true" className="size-3.5" />
-                        {t('report.photo.remove')}
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => fileRef.current?.click()}
-                      className="btn btn-secondary btn-sm"
-                    >
-                      <Camera aria-hidden="true" className="size-4" />
-                      {t('report.photo.add')}
-                    </button>
-                  )}
-                  {photoError && <p className="text-xs font-medium text-alert-700">{photoError}</p>}
-                </div>
-              )}
 
               {/* Optional FTK Water Check section */}
               {(mode === 'resolve' || mode === 'progress') && (
@@ -561,11 +711,12 @@ export function ReportDetailSheet({
                         <input
                           id="ftk-ph"
                           type="number"
+                          inputMode="decimal"
                           step="0.1"
                           min="0"
                           max="14"
-                          placeholder="7.2"
-                          className="input min-h-10 text-sm"
+                          placeholder="7.2…"
+                          className="input min-h-10 text-sm tabular-nums"
                           value={ftkPh}
                           onChange={(e) => setFtkPh(e.target.value)}
                         />
@@ -577,11 +728,12 @@ export function ReportDetailSheet({
                         <input
                           id="ftk-chl"
                           type="number"
+                          inputMode="decimal"
                           step="0.05"
                           min="0"
                           max="10"
-                          placeholder="0.35"
-                          className="input min-h-10 text-sm"
+                          placeholder="0.35…"
+                          className="input min-h-10 text-sm tabular-nums"
                           value={ftkChlorine}
                           onChange={(e) => setFtkChlorine(e.target.value)}
                         />
@@ -610,7 +762,7 @@ export function ReportDetailSheet({
                           id="ftk-lab"
                           type="text"
                           maxLength={40}
-                          placeholder="VJP-LAB-2026-014"
+                          placeholder="VJP-LAB-2026-014…"
                           className="input min-h-10 text-sm"
                           value={ftkLabId}
                           onChange={(e) => setFtkLabId(e.target.value)}
@@ -648,7 +800,7 @@ export function ReportDetailSheet({
 
           {/* Audit history */}
           <section>
-            <h2 className="mb-3 text-sm font-bold">{t('dept.detail.history')}</h2>
+            <h3 className="mb-3 text-sm font-bold">{t('dept.detail.history')}</h3>
             <ol className="space-y-3 border-s-2 border-line ps-4">
               {data.timeline.map((item, idx) => (
                 <li key={`${item.event}-${item.created_at}-${idx}`} className="text-sm">

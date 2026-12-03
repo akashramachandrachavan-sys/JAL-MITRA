@@ -82,13 +82,17 @@ describe('Jal Mitra (Vijayapura District) — End-to-End & Security Verification
     const ip = testIp(10);
     for (const route of [
       '/',
+      '/report',
+      '/track',
+      '/status',
+      '/help',
       '/portal',
       '/resident/report',
       '/resident/track',
       '/department',
       '/department/queue',
+      '/department/field-workers',
       '/department/map',
-      '/department/advisories',
       '/department/staff',
     ]) {
       const spaRes = await fetch(`${BASE}${route}`, {
@@ -123,7 +127,7 @@ describe('Jal Mitra (Vijayapura District) — End-to-End & Security Verification
       status.alerts.some((a) => a.location_key === 'urban:vijayapura:vijayapura-cc:ward-12'),
       'Vijayapura CC Ward 12 triggers >=3 open contamination reports in 7d hotspot rule',
     );
-    assert.ok(Array.isArray(status.advisories) && status.advisories.length >= 1, 'Active bilingual advisories returned');
+    assert.ok(Array.isArray(status.advisories), 'Advisories array returned cleanly');
   });
 
   it('3. blocks CSRF, invalid ULB wards, and cross-taluk mismatches while allowing unlisted custom tandas', async () => {
@@ -264,7 +268,18 @@ describe('Jal Mitra (Vijayapura District) — End-to-End & Security Verification
     assert.equal(createRes.status, 201);
     const { ticket_id: ticket } = await createRes.json();
 
-    // Citizen mobile-number ticket recovery
+    // Citizen mobile-number ticket recovery WITHOUT requiring taluk_id (district-wide search)
+    const recoverAllRes = await fetch(`${BASE}/api/track/by-phone`, {
+      method: 'POST',
+      headers: { Origin: BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({ phone }),
+    });
+    assert.equal(recoverAllRes.status, 200);
+    const recoveredAll = await recoverAllRes.json();
+    assert.ok(recoveredAll.tickets.some((x) => x.ticket_id === ticket));
+    assert.equal('phone_hash' in recoveredAll.tickets[0], false);
+
+    // Citizen mobile-number ticket recovery WITH optional taluk_id filter
     const recoverRes = await fetch(`${BASE}/api/track/by-phone`, {
       method: 'POST',
       headers: { Origin: BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
@@ -273,7 +288,6 @@ describe('Jal Mitra (Vijayapura District) — End-to-End & Security Verification
     assert.equal(recoverRes.status, 200);
     const recovered = await recoverRes.json();
     assert.ok(recovered.tickets.some((x) => x.ticket_id === ticket));
-    assert.equal('phone_hash' in recovered.tickets[0], false);
 
     // District Executive Engineer logs in
     const { cookie } = await loginAs('pdo@jalmitra.local', ip);
@@ -393,9 +407,22 @@ describe('Jal Mitra (Vijayapura District) — End-to-End & Security Verification
     assert.equal((await confirmRes.json()).status, 'confirmed');
   });
 
-  it('6. enforces officer jurisdiction scoping (403 FORBIDDEN_JURISDICTION) + advisory/staff CRUD + reject workflow', async () => {
+  it('6. enforces officer jurisdiction scoping (403 FORBIDDEN_JURISDICTION) + dynamic taluk filtering + worker add/remove CRUD', async () => {
     const ip = testIp(60);
-    const { cookie: bagewadiCookie, officer: bagewadiOfficer } = await loginAs('bagewadi@jalmitra.local', ip);
+    // Verify bagewadi@jalmitra.local now has dynamic district-wide access across all 13 taluks
+    const { cookie: deptCookie } = await loginAs('bagewadi@jalmitra.local', ip);
+    const dynQueue = await (
+      await fetch(`${BASE}/api/admin/reports?taluk=vijayapura&status=all`, {
+        headers: { Cookie: deptCookie, 'CF-Connecting-IP': ip },
+      })
+    ).json();
+    assert.ok(
+      dynQueue.items.length >= 1 && dynQueue.items.every((r) => r.taluk_id === 'vijayapura'),
+      'Department officer can dynamically filter any taluk',
+    );
+
+    // Scoped RBAC enforcement verified via scoped-taluk@jalmitra.local
+    const { cookie: bagewadiCookie, officer: bagewadiOfficer } = await loginAs('scoped-taluk@jalmitra.local', ip);
     assert.equal(bagewadiOfficer.role, 'taluk_officer');
     assert.equal(bagewadiOfficer.taluk_id, 'basavana-bagewadi');
 
@@ -481,6 +508,13 @@ describe('Jal Mitra (Vijayapura District) — End-to-End & Security Verification
     });
     assert.equal(toggleLineman.status, 200);
     assert.equal((await toggleLineman.json()).active, false);
+
+    // Delete / remove field worker cleanly
+    const deleteLinemanRes = await fetch(`${BASE}/api/admin/linemen/${newLineman.id}`, {
+      method: 'DELETE',
+      headers: { Origin: BASE, Cookie: bagewadiCookie, 'CF-Connecting-IP': ip },
+    });
+    assert.equal(deleteLinemanRes.status, 200);
 
     // Submit a duplicate/invalid complaint in Basavana Bagewadi and reject it
     const spamForm = new FormData();

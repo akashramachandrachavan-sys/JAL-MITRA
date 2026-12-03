@@ -31,7 +31,7 @@ publicRoutes.get('/status', async (c) => {
     Number(c.env.HOTSPOT_THRESHOLD),
     Number(c.env.HOTSPOT_WINDOW_DAYS),
   );
-  c.header('Cache-Control', 'public, max-age=15');
+  c.header('Cache-Control', 'no-store');
   return c.json(data);
 });
 

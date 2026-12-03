@@ -12,6 +12,7 @@ interface SessionCtx {
   setActiveRole: (role: WorkspaceRole | null) => void;
   login: (email: string, password: string) => Promise<Officer>;
   logout: () => Promise<void>;
+  refresh: () => Promise<void>;
   invalidate: () => void;
 }
 
@@ -185,8 +186,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [applyUnauthenticated]);
 
   const value = useMemo<SessionCtx>(
-    () => ({ officer, status, activeRole, setActiveRole, login, logout, invalidate }),
-    [officer, status, activeRole, setActiveRole, login, logout, invalidate],
+    () => ({ officer, status, activeRole, setActiveRole, login, logout, refresh: verifyCookie, invalidate }),
+    [officer, status, activeRole, setActiveRole, login, logout, verifyCookie, invalidate],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

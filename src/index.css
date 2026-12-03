@@ -71,9 +71,21 @@
   h1,
   h2,
   h3 {
-    line-height: 1.28;
-    letter-spacing: -0.015em;
+    line-height: 1.25;
+    letter-spacing: -0.018em;
     text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  a,
+  button,
+  summary,
+  select,
+  input,
+  textarea,
+  label {
+    touch-action: manipulation;
   }
   :focus-visible {
     outline: 3px solid var(--color-brand-600);
@@ -92,14 +104,15 @@
 }
 
 @layer components {
-  /* Full-viewport container with balanced edge breathing room — eliminates empty side gutters. */
+  /* Balanced container — generous reading room without stretching content thinly. */
   .page-shell {
-    @apply mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-12 xl:px-16;
+    @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
   }
 
   .btn {
-    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-md px-5 text-[0.9375rem] font-semibold;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold;
     @apply transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60;
+    touch-action: manipulation;
     text-align: center;
   }
   .btn-primary {
@@ -290,6 +303,12 @@ dialog.sheet {
   }
   .jm-table td:nth-child(7)::before {
     content: var(--label-7) ': ';
+    color: var(--color-ink-faint);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .jm-table td:nth-child(8)::before {
+    content: var(--label-8) ': ';
     color: var(--color-ink-faint);
     font-size: 0.75rem;
     font-weight: 600;
