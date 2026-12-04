@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" fill="none">
+  <rect width="320" height="180" fill="#F3F6EE"/>
+  <rect y="142" width="320" height="38" fill="#E3E8DA"/>
+  <!-- Glass of tinted water -->
+  <path d="M122 76h76l-9 72c-1 5-5 8-10 8h-38c-5 0-9-3-10-8l-9-72z" fill="#FFFFFF" fill-opacity="0.85" stroke="#94A3B8" stroke-width="3"/>
+  <path d="M126 102h68l-7 44c-1 4-4 7-8 7h-38c-4 0-7-3-8-7l-7-44z" fill="#B5C46D"/>
+  <path d="M126 102c12-4 22 4 34 0s22-4 34 0v6c-12 3-22-3-34 0s-22 3-34 0v-6z" fill="#9CAF50"/>
+  <!-- Rising foul odour wavy lines -->
+  <path d="M138 66c-6-9 6-17 0-26s6-16 0-24" stroke="#657B32" stroke-width="4" stroke-linecap="round"/>
+  <path d="M160 62c-6-10 6-18 0-28s6-16 0-24" stroke="#657B32" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M182 66c-6-9 6-17 0-26s6-16 0-24" stroke="#657B32" stroke-width="4" stroke-linecap="round"/>
+  <!-- Bubbles / chemical specks -->
+  <circle cx="146" cy="126" r="3" fill="#7D8F3A"/>
+  <circle cx="164" cy="136" r="4" fill="#7D8F3A"/>
+  <circle cx="176" cy="118" r="2.5" fill="#7D8F3A"/>
+  <!-- Warning nose/smell cue badge -->
+  <circle cx="242" cy="70" r="20" fill="#FEF3C7" stroke="#D97706" stroke-width="2.5"/>
+  <path d="M242 59v12M242 77v2" stroke="#B45309" stroke-width="3.5" stroke-linecap="round"/>
+</svg>

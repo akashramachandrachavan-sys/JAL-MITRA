@@ -17,13 +17,13 @@ import { ApiError } from './errors';
 import { computeOverviewStats, filterAndPaginateReports, isReportOverdue, type Repo } from './repo';
 
 /**
- * Local-only Vijayapura District preview store persisted in Miniflare R2 (`_dev/vijayapura-v3.json`),
+ * Local-only Vijayapura District preview store persisted in Miniflare R2 (`_dev/vijayapura-v4.json`),
  * used strictly on `localhost` before real Supabase credentials are added to `.dev.vars`.
  * Seeds ALL 13 taluks with linemen + phone numbers, 2 jurisdiction-scoped officer accounts
  * (District Executive Engineer + Basavana Bagewadi Taluk Officer), realistic reports (with SLA & FTK),
  * and an active bilingual official advisory.
  */
-const STATE_KEY = '_dev/vijayapura-v3.json';
+const STATE_KEY = '_dev/vijayapura-v4.json';
 const LOCAL_OFFICER_PASS = 'JalMitra@2026';
 
 interface StoredLog {
@@ -64,7 +64,9 @@ interface StoredReport {
   lat: number | null;
   lng: number | null;
   gps_exact: boolean;
-  photo_key: string | null;
+  photo_keys: string[];
+  reporter_name?: string | null;
+  phone_masked?: string | null;
   resolution_photo_key: string | null;
   ftk_ph: number | null;
   ftk_chlorine_ppm: number | null;
@@ -184,7 +186,7 @@ function initialSeed(demoPhoneHash: string): DevState {
         lat: 16.8288,
         lng: 75.7241,
         gps_exact: true,
-        photo_key: null,
+        photo_keys: [],
         resolution_photo_key: null,
         ftk_ph: null,
         ftk_chlorine_ppm: null,
@@ -216,7 +218,7 @@ function initialSeed(demoPhoneHash: string): DevState {
         lat: 16.8297,
         lng: 75.7218,
         gps_exact: true,
-        photo_key: null,
+        photo_keys: [],
         resolution_photo_key: null,
         ftk_ph: 6.4,
         ftk_chlorine_ppm: 0.0,
@@ -257,7 +259,7 @@ function initialSeed(demoPhoneHash: string): DevState {
         lat: 16.8311,
         lng: 75.7229,
         gps_exact: true,
-        photo_key: null,
+        photo_keys: [],
         resolution_photo_key: null,
         ftk_ph: null,
         ftk_chlorine_ppm: null,
@@ -289,7 +291,7 @@ function initialSeed(demoPhoneHash: string): DevState {
         lat: 16.6581,
         lng: 75.8174,
         gps_exact: true,
-        photo_key: null,
+        photo_keys: [],
         resolution_photo_key: null,
         ftk_ph: null,
         ftk_chlorine_ppm: null,
@@ -330,7 +332,7 @@ function initialSeed(demoPhoneHash: string): DevState {
         lat: 16.9562,
         lng: 75.7418,
         gps_exact: true,
-        photo_key: null,
+        photo_keys: [],
         resolution_photo_key: null,
         ftk_ph: 7.3,
         ftk_chlorine_ppm: 0.35,
@@ -548,7 +550,9 @@ export function createLocalDevRepo(env: Env): Repo {
         lat: input.lat,
         lng: input.lng,
         gps_exact: input.gps_exact,
-        photo_key: input.photo_key,
+        photo_keys: input.photo_keys,
+        reporter_name: input.reporter_name,
+        phone_masked: input.phone_masked,
         resolution_photo_key: null,
         ftk_ph: null,
         ftk_chlorine_ppm: null,
@@ -587,7 +591,10 @@ export function createLocalDevRepo(env: Env): Repo {
         status: r.status,
         description: r.description,
         landmark: r.landmark,
-        has_photo: r.photo_key !== null,
+        reporter_name: r.reporter_name ?? null,
+        phone_masked: r.phone_masked ?? null,
+        has_photo: (r.photo_keys ?? []).length > 0,
+        photo_urls: (r.photo_keys ?? []).map((_, idx) => `/api/track/${encodeURIComponent(r.ticket_id)}/photo/${idx}`),
         has_resolution_photo: r.resolution_photo_key !== null,
         resolution_photo_url: r.resolution_photo_key ? `/api/track/${encodeURIComponent(r.ticket_id)}/resolution-photo` : null,
         ftk: makeFtk(r),
@@ -598,6 +605,11 @@ export function createLocalDevRepo(env: Env): Repo {
         updated_at: r.updated_at,
         timeline: r.logs.map(({ event, actor, note, created_at }) => ({ event, actor, note, created_at })),
       };
+    },
+
+    async getReportPhotoKeys(ticket) {
+      const state = await load();
+      return state.reports.find((r) => r.ticket_id === ticket)?.photo_keys ?? [];
     },
 
     async getResolutionPhotoKey(ticket) {
@@ -799,14 +811,15 @@ export function createLocalDevRepo(env: Env): Repo {
         lat: r.lat,
         lng: r.lng,
         gps_exact: r.gps_exact,
-        has_photo: r.photo_key !== null,
+        has_photo: (r.photo_keys ?? []).length > 0,
         has_resolution_photo: r.resolution_photo_key !== null,
         assigned_to: r.assigned_to,
         assigned_name: lm?.name ?? null,
         officer_remark: r.officer_remark,
         created_at: r.created_at,
         updated_at: r.updated_at,
-        photo_url: r.photo_key ? `/api/admin/media/${r.photo_key}` : null,
+        photo_urls: (r.photo_keys ?? []).map((k) => `/api/admin/media/${k}`),
+        reporter_name: r.reporter_name ?? null,
         resolution_photo_url: r.resolution_photo_key ? `/api/admin/media/${r.resolution_photo_key}` : null,
         ftk: makeFtk(r),
         timeline: r.logs,

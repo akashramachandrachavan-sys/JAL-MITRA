@@ -2,45 +2,49 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
-  Camera,
   Check,
   Copy,
-  ImageOff,
+  ExternalLink,
   LoaderCircle,
   LocateFixed,
   MapPinOff,
-  Phone,
-  RotateCcw,
-  Search,
+  MessageSquarePlus,
+  RefreshCw,
   Trees,
   TriangleAlert,
   Upload,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CATEGORIES, LIMITS, type Category } from '../../../shared/types';
 import { getTaluk, VIJAYAPURA_TALUKS, type AreaType } from '../../../shared/vijayapura';
 import { Field } from '../../components/Field';
+import { SelectBox } from '../../components/SelectBox';
 import { CategoryIcon, Notice } from '../../components/ui';
 import { useI18n, type TKey } from '../../i18n';
 import { api, ApiClientError } from '../../lib/api';
 import { ACCEPTED_TYPES, prepareImage } from '../../lib/image';
-import { telHref, usePageTitle } from '../../lib/meta';
+import { usePageTitle } from '../../lib/meta';
 import { saveRecent } from '../../lib/recent';
-import { useSession } from '../../lib/session';
+
+const GpsPreviewMap = lazy(() => import('../../components/GpsPreviewMap'));
 
 interface FormErrors {
   category?: string;
+  otherDetail?: string;
   taluk?: string;
   ulb?: string;
   ward?: string;
   village?: string;
+  photos?: string;
+  reporterName?: string;
   phone?: string;
 }
 
 interface ReportDraft {
   category: Category | null;
+  otherDetail: string;
   talukId: string;
   areaType: AreaType;
   ulbId: string;
@@ -49,12 +53,21 @@ interface ReportDraft {
   customVillageName: string;
   landmark: string;
   description: string;
+  reporterName: string;
 }
 
 type WizardStep = 1 | 2 | 3;
 
 const DRAFT_KEY = 'jm_report_draft';
 const OTHER_VILLAGE = '__other__';
+const VISUAL_CATEGORIES: readonly Exclude<Category, 'other'>[] = [
+  'muddy_water',
+  'bad_smell_taste',
+  'sewage_mixing',
+  'pipe_leak',
+  'tank_contamination',
+  'no_supply',
+];
 
 const normalisePhone = (value: string) => value.replace(/[\s-]/g, '').replace(/^(\+91|91|0)(?=\d{10}$)/, '');
 const isValidPhone = (value: string) => /^[6-9]\d{9}$/.test(normalisePhone(value));
@@ -66,11 +79,12 @@ function loadDraft(): ReportDraft | null {
     const d = JSON.parse(raw) as Partial<ReportDraft>;
     if (!d || typeof d !== 'object') return null;
     const hasMeaningful = Boolean(
-      d.category || d.talukId || d.landmark || d.description || d.villageName || d.customVillageName,
+      d.category || d.otherDetail || d.talukId || d.landmark || d.description || d.villageName || d.customVillageName,
     );
     if (!hasMeaningful) return null;
     return {
       category: CATEGORIES.includes(d.category as Category) ? (d.category as Category) : null,
+      otherDetail: typeof d.otherDetail === 'string' ? d.otherDetail : '',
       talukId: typeof d.talukId === 'string' && getTaluk(d.talukId) ? d.talukId : '',
       areaType: d.areaType === 'rural' ? 'rural' : 'urban',
       ulbId: typeof d.ulbId === 'string' ? d.ulbId : '',
@@ -79,6 +93,7 @@ function loadDraft(): ReportDraft | null {
       customVillageName: typeof d.customVillageName === 'string' ? d.customVillageName : '',
       landmark: typeof d.landmark === 'string' ? d.landmark : '',
       description: typeof d.description === 'string' ? d.description : '',
+      reporterName: typeof d.reporterName === 'string' ? d.reporterName : '',
     };
   } catch {
     return null;
@@ -104,11 +119,11 @@ export default function ReportIssue() {
   const initialDraft = useMemo(() => loadDraft(), []);
 
   const [step, setStep] = useState<WizardStep>(1);
-  const [draftRestored, setDraftRestored] = useState(Boolean(initialDraft && !initialCat && !validInitialTaluk));
   const [category, setCategory] = useState<Category | null>(() => {
     if (CATEGORIES.includes(initialCat as Category)) return initialCat as Category;
     return initialDraft?.category ?? null;
   });
+  const [otherDetail, setOtherDetail] = useState(() => initialDraft?.otherDetail ?? '');
   const [talukId, setTalukId] = useState(() => validInitialTaluk || initialDraft?.talukId || '');
   const [areaType, setAreaType] = useState<AreaType>(() =>
     validInitialTaluk ? 'urban' : initialDraft?.areaType ?? 'urban',
@@ -123,18 +138,18 @@ export default function ReportIssue() {
     return tk.urban_bodies.length === 1 ? tk.urban_bodies[0]!.id : '';
   });
   const [wardNo, setWardNo] = useState(() => (validInitialTaluk ? '' : initialDraft?.wardNo ?? ''));
-  const [villageQuery, setVillageQuery] = useState('');
   const [villageName, setVillageName] = useState(() => (validInitialTaluk ? '' : initialDraft?.villageName ?? ''));
   const [customVillageName, setCustomVillageName] = useState(() =>
     validInitialTaluk ? '' : initialDraft?.customVillageName ?? '',
   );
 
   const [landmark, setLandmark] = useState(() => initialDraft?.landmark ?? '');
-  const [gps, setGps] = useState<{ lat: number; lng: number } | null>(null);
+  const [gps, setGps] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null);
   const [gpsState, setGpsState] = useState<'idle' | 'loading' | 'failed'>('idle');
-  const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
+  const [photos, setPhotos] = useState<{ blob: Blob; url: string }[]>([]);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [description, setDescription] = useState(() => initialDraft?.description ?? '');
+  const [reporterName, setReporterName] = useState(() => initialDraft?.reporterName ?? '');
   const [phone, setPhone] = useState('');
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
@@ -145,7 +160,7 @@ export default function ReportIssue() {
   const successRef = useRef<HTMLHeadingElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => () => void (photo && URL.revokeObjectURL(photo.url)), [photo]);
+  useEffect(() => () => photos.forEach((p) => URL.revokeObjectURL(p.url)), [photos]);
   useEffect(() => {
     if (ticket) successRef.current?.focus();
   }, [ticket]);
@@ -155,6 +170,7 @@ export default function ReportIssue() {
     try {
       const payload: ReportDraft = {
         category,
+        otherDetail,
         talukId,
         areaType,
         ulbId,
@@ -163,16 +179,17 @@ export default function ReportIssue() {
         customVillageName,
         landmark,
         description,
+        reporterName,
       };
       const hasData = Boolean(
-        category || talukId || landmark || description || villageName || customVillageName,
+        category || otherDetail || talukId || landmark || description || reporterName || villageName || customVillageName,
       );
       if (hasData) sessionStorage.setItem(DRAFT_KEY, JSON.stringify(payload));
       else sessionStorage.removeItem(DRAFT_KEY);
     } catch {
       /* ignore unavailable storage */
     }
-  }, [ticket, category, talukId, areaType, ulbId, wardNo, villageName, customVillageName, landmark, description]);
+  }, [ticket, category, otherDetail, talukId, areaType, ulbId, wardNo, villageName, customVillageName, landmark, description, reporterName]);
 
   const selectedTaluk = useMemo(() => getTaluk(talukId), [talukId]);
   const selectedUlb = useMemo(
@@ -181,19 +198,11 @@ export default function ReportIssue() {
   );
   const isCustomVillage = villageName === OTHER_VILLAGE;
 
-  const filteredVillages = useMemo(() => {
-    if (!selectedTaluk) return [];
-    const q = villageQuery.trim().toLowerCase();
-    if (!q) return selectedTaluk.villages;
-    return selectedTaluk.villages.filter((v) => v.toLowerCase().includes(q));
-  }, [selectedTaluk, villageQuery]);
-
   function onSelectTaluk(nextId: string) {
     setTalukId(nextId);
     const tk = getTaluk(nextId);
     setUlbId(tk && tk.urban_bodies.length === 1 ? tk.urban_bodies[0]!.id : '');
     setWardNo('');
-    setVillageQuery('');
     setVillageName('');
     setCustomVillageName('');
     setErrors((e) => ({ ...e, taluk: undefined, ulb: undefined, ward: undefined, village: undefined }));
@@ -210,6 +219,9 @@ export default function ReportIssue() {
   function validateStep1(): FormErrors {
     const next: FormErrors = {};
     if (!category) next.category = t('report.errors.category');
+    else if (category === 'other' && otherDetail.trim().length < 3) {
+      next.otherDetail = t('report.errors.other');
+    }
     if (!selectedTaluk) {
       next.taluk = t('report.errors.taluk');
     } else if (areaType === 'urban') {
@@ -227,8 +239,15 @@ export default function ReportIssue() {
     return next;
   }
 
+  function validateStep2(): FormErrors {
+    const next: FormErrors = {};
+    if (photos.length === 0) next.photos = t('report.errors.photoRequired');
+    return next;
+  }
+
   function validateAll(): FormErrors {
-    const next = validateStep1();
+    const next = { ...validateStep1(), ...validateStep2() };
+    if (reporterName.trim().length < 2) next.reporterName = t('report.errors.reporter');
     if (!isValidPhone(phone)) next.phone = t('report.errors.phone');
     return next;
   }
@@ -245,6 +264,13 @@ export default function ReportIssue() {
   }
 
   function goToStep3() {
+    const step2Errs = validateStep2();
+    setErrors((prev) => ({ ...prev, ...step2Errs }));
+    if (Object.keys(step2Errs).length > 0) {
+      setPhotoError(step2Errs.photos ?? null);
+      requestAnimationFrame(() => summaryRef.current?.focus());
+      return;
+    }
     setStep(3);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
@@ -254,25 +280,46 @@ export default function ReportIssue() {
     setGpsState('loading');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setGps({ lat: Number(pos.coords.latitude.toFixed(5)), lng: Number(pos.coords.longitude.toFixed(5)) });
+        setGps({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+          accuracy: Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : undefined,
+        });
         setGpsState('idle');
       },
       () => setGpsState('failed'),
-      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 },
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },
     );
   }
 
-  async function onPhoto(file: File | undefined) {
+  async function onPhotos(fileList: FileList | null) {
     setPhotoError(null);
-    if (!file) return;
+    if (!fileList || fileList.length === 0) return;
+    const remaining = LIMITS.maxPhotos - photos.length;
+    if (remaining <= 0) return;
+    const picked = Array.from(fileList).slice(0, remaining);
+    const prepared: { blob: Blob; url: string }[] = [];
     try {
-      const blob = await prepareImage(file);
-      setPhoto({ blob, url: URL.createObjectURL(blob) });
+      for (const file of picked) {
+        const blob = await prepareImage(file);
+        prepared.push({ blob, url: URL.createObjectURL(blob) });
+      }
+      setPhotos((prev) => [...prev, ...prepared].slice(0, LIMITS.maxPhotos));
+      setErrors((x) => ({ ...x, photos: undefined }));
     } catch (err) {
+      prepared.forEach((p) => URL.revokeObjectURL(p.url));
       const code = err instanceof Error ? err.message : 'failed';
       setPhotoError(code === 'type' ? t('report.photo.invalid') : t('report.photo.failed'));
     }
     if (fileRef.current) fileRef.current.value = '';
+  }
+
+  function removePhotoAt(index: number) {
+    setPhotos((prev) => {
+      const target = prev[index];
+      if (target) URL.revokeObjectURL(target.url);
+      return prev.filter((_, i) => i !== index);
+    });
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -292,8 +339,10 @@ export default function ReportIssue() {
     const found = validateAll();
     setErrors(found);
     if (Object.keys(found).length > 0) {
-      if (found.category || found.taluk || found.ulb || found.ward || found.village) {
+      if (found.category || found.otherDetail || found.taluk || found.ulb || found.ward || found.village) {
         setStep(1);
+      } else if (found.photos) {
+        setStep(2);
       }
       requestAnimationFrame(() => summaryRef.current?.focus());
       return;
@@ -313,14 +362,21 @@ export default function ReportIssue() {
       body.set('village_name', villageName);
     }
     body.set('category', category!);
+    body.set('reporter_name', reporterName.trim());
     body.set('phone', normalisePhone(phone));
-    if (description.trim()) body.set('description', description.trim());
+    const combinedDesc =
+      category === 'other' && otherDetail.trim()
+        ? description.trim()
+          ? `${otherDetail.trim()} — ${description.trim()}`
+          : otherDetail.trim()
+        : description.trim();
+    if (combinedDesc) body.set('description', combinedDesc.slice(0, LIMITS.description));
     if (landmark.trim()) body.set('landmark', landmark.trim());
     if (gps) {
       body.set('lat', String(gps.lat));
       body.set('lng', String(gps.lng));
     }
-    if (photo) body.set('photo', photo.blob, 'photo.jpg');
+    photos.forEach((p, idx) => body.append('photos', p.blob, `photo-${idx + 1}.jpg`));
     if (typeof honeypot === 'string') body.set('website', honeypot);
 
     setSubmitting(true);
@@ -328,7 +384,6 @@ export default function ReportIssue() {
       const result = await api.createReport(body);
       saveRecent({ ticket: result.ticket_id, category: category!, createdAt: new Date().toISOString() });
       clearDraftStorage();
-      setDraftRestored(false);
       setTicket(result.ticket_id);
     } catch (error) {
       const code = error instanceof ApiClientError ? error.code : 'INTERNAL';
@@ -341,23 +396,24 @@ export default function ReportIssue() {
 
   function resetForm() {
     clearDraftStorage();
-    setDraftRestored(false);
     setTicket(null);
     setStep(1);
     setCategory(null);
+    setOtherDetail('');
     setTalukId('');
     setAreaType('urban');
     setUlbId('');
     setWardNo('');
-    setVillageQuery('');
     setVillageName('');
     setCustomVillageName('');
     setLandmark('');
     setGps(null);
     setGpsState('idle');
-    setPhoto(null);
+    photos.forEach((p) => URL.revokeObjectURL(p.url));
+    setPhotos([]);
     setPhotoError(null);
     setDescription('');
+    setReporterName('');
     setPhone('');
     setErrors({});
     setApiError(null);
@@ -367,15 +423,6 @@ export default function ReportIssue() {
   if (ticket) return <SuccessCard ticket={ticket} headingRef={successRef} onReset={resetForm} />;
 
   const errorList = Object.values(errors).filter(Boolean) as string[];
-  const locationSummary = selectedTaluk
-    ? areaType === 'urban' && selectedUlb && wardNo
-      ? `${lang === 'kn' ? selectedUlb.name_kn : selectedUlb.name_en} · ${t('common.ward')} ${wardNo}`
-      : areaType === 'rural' && (isCustomVillage ? customVillageName.trim() : villageName)
-        ? `${isCustomVillage ? customVillageName.trim() : villageName} (${lang === 'kn' ? selectedTaluk.name_kn : selectedTaluk.name_en})`
-        : lang === 'kn'
-          ? selectedTaluk.name_kn
-          : selectedTaluk.name_en
-    : null;
 
   const stepsMeta: { id: WizardStep; title: string }[] = [
     { id: 1, title: `${t('report.step1')} & ${t('common.taluk')}` },
@@ -385,33 +432,8 @@ export default function ReportIssue() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      {/* Header + Optional Taluk Emergency Control Strip */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-ink sm:text-3xl">{t('report.title')}</h1>
-          <p className="mt-1 text-sm text-ink-soft sm:text-base">{t('report.intro')}</p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {selectedTaluk && (
-            <a
-              href={telHref(selectedTaluk.control_phone)}
-              className="btn btn-secondary btn-sm"
-              aria-label={`${t('common.call')}: ${t('report.contacts.talukControl', {
-                taluk: lang === 'kn' ? selectedTaluk.name_kn : selectedTaluk.name_en,
-              })}`}
-            >
-              <Phone aria-hidden="true" className="size-3.5 text-brand-700" />
-              <span className="tabular-nums">{selectedTaluk.control_phone}</span>
-            </a>
-          )}
-          {draftRestored && (
-            <button type="button" onClick={resetForm} className="btn btn-secondary btn-sm">
-              <RotateCcw aria-hidden="true" className="size-3.5" />
-              {t('report.draftClear')}
-            </button>
-          )}
-        </div>
+      <div>
+        <h1 className="text-2xl font-bold text-ink sm:text-3xl">{t('report.title')}</h1>
       </div>
 
       {/* Stepper Bar */}
@@ -439,22 +461,20 @@ export default function ReportIssue() {
                     }
                   }
                 }}
-                className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs font-semibold transition-colors ${
-                  active
-                    ? 'bg-surface text-brand-700 shadow-2xs'
-                    : completed
-                      ? 'text-ink hover:bg-surface/60'
-                      : 'text-ink-faint hover:text-ink-soft'
-                }`}
+                className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs font-semibold transition-colors ${active
+                  ? 'bg-surface text-brand-700 shadow-2xs'
+                  : completed
+                    ? 'text-ink hover:bg-surface/60'
+                    : 'text-ink-faint hover:text-ink-soft'
+                  }`}
               >
                 <span
-                  className={`flex size-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold tabular-nums ${
-                    active
-                      ? 'bg-brand-700 text-white'
-                      : completed
-                        ? 'bg-ok-50 text-ok-700 border border-ok-200'
-                        : 'bg-surface text-ink-faint border border-line'
-                  }`}
+                  className={`flex size-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold tabular-nums ${active
+                    ? 'bg-brand-700 text-white'
+                    : completed
+                      ? 'bg-ok-50 text-ok-700 border border-ok-200'
+                      : 'bg-surface text-ink-faint border border-line'
+                    }`}
                 >
                   {completed ? <Check aria-hidden="true" className="size-3" strokeWidth={2.5} /> : s.id}
                 </span>
@@ -485,7 +505,7 @@ export default function ReportIssue() {
             <fieldset className="card p-5 sm:p-6" aria-describedby={errors.category ? 'category-error' : undefined}>
               <legend className="px-1 text-base font-bold text-ink">{t('report.step1')}</legend>
               <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {CATEGORIES.map((c) => (
+                {VISUAL_CATEGORIES.map((c) => (
                   <label key={c} className="block cursor-pointer">
                     <input
                       type="radio"
@@ -494,17 +514,71 @@ export default function ReportIssue() {
                       checked={category === c}
                       onChange={() => {
                         setCategory(c);
-                        setErrors((e) => ({ ...e, category: undefined }));
+                        setErrors((e) => ({ ...e, category: undefined, otherDetail: undefined }));
                       }}
                       className="peer visually-hidden"
                     />
-                    <span className="flex min-h-24 flex-col items-start gap-2.5 rounded-lg border border-line bg-canvas/50 p-3.5 transition-colors duration-150 hover:border-brand-600 hover:bg-brand-50 peer-checked:border-brand-700 peer-checked:bg-brand-50 peer-checked:ring-2 peer-checked:ring-brand-700 peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-600">
-                      <CategoryIcon category={c} className="size-5 text-brand-700" />
-                      <span className="text-sm leading-snug font-semibold text-ink">{categoryLabel(c)}</span>
+                    <span className="group flex h-full flex-col overflow-hidden rounded-lg border border-line bg-surface transition-all duration-150 hover:border-brand-600 peer-checked:border-brand-700 peer-checked:bg-brand-50/60 peer-checked:ring-2 peer-checked:ring-brand-700 peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-600">
+                      <span className="relative block aspect-[16/9] w-full overflow-hidden border-b border-line bg-canvas">
+                        <img
+                          src={`/images/issues/${c}.svg`}
+                          alt=""
+                          loading="lazy"
+                          className="size-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                        />
+                      </span>
+                      <span className="flex flex-1 items-center gap-2 p-3">
+                        <CategoryIcon category={c} className="size-4 shrink-0 text-brand-700" />
+                        <span className="text-sm leading-snug font-semibold text-ink">{categoryLabel(c)}</span>
+                      </span>
                     </span>
                   </label>
                 ))}
               </div>
+
+              {/* 7th Option: Other water issue + custom explanation */}
+              <div className="mt-3">
+                <label className="block cursor-pointer">
+                  <input
+                    type="radio"
+                    name="category"
+                    value="other"
+                    checked={category === 'other'}
+                    onChange={() => {
+                      setCategory('other');
+                      setErrors((e) => ({ ...e, category: undefined }));
+                    }}
+                    className="peer visually-hidden"
+                  />
+                  <span className="flex items-center gap-3 rounded-lg border border-line bg-canvas/50 px-4 py-3.5 transition-colors duration-150 hover:border-brand-600 hover:bg-brand-50 peer-checked:border-brand-700 peer-checked:bg-brand-50 peer-checked:ring-2 peer-checked:ring-brand-700 peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-600">
+                    <MessageSquarePlus aria-hidden="true" className="size-5 shrink-0 text-brand-700" />
+                    <span className="text-sm font-semibold text-ink">{categoryLabel('other')}</span>
+                  </span>
+                </label>
+
+                {category === 'other' && (
+                  <div className="mt-3 rounded-lg border border-brand-100 bg-canvas p-4">
+                    <Field label={t('report.other.label')} required error={errors.otherDetail}>
+                      <input
+                        type="text"
+                        required
+                        minLength={3}
+                        maxLength={LIMITS.description}
+                        placeholder={t('report.other.placeholder')}
+                        className="input bg-surface"
+                        value={otherDetail}
+                        onChange={(e) => {
+                          setOtherDetail(e.target.value);
+                          if (errors.otherDetail && e.target.value.trim().length >= 3) {
+                            setErrors((x) => ({ ...x, otherDetail: undefined }));
+                          }
+                        }}
+                      />
+                    </Field>
+                  </div>
+                )}
+              </div>
+
               {errors.category && (
                 <p id="category-error" className="field-error">
                   <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -517,20 +591,17 @@ export default function ReportIssue() {
               <legend className="px-1 text-base font-bold text-ink">{t('report.step2')}</legend>
 
               <Field label={t('report.taluk.label')} required error={errors.taluk}>
-                <select
-                  name="taluk_id"
-                  required
-                  className="input"
+                <SelectBox
                   value={talukId}
-                  onChange={(e) => onSelectTaluk(e.target.value)}
-                >
-                  <option value="">{t('report.taluk.placeholder')}</option>
-                  {VIJAYAPURA_TALUKS.map((tk) => (
-                    <option key={tk.id} value={tk.id}>
-                      {lang === 'kn' ? `${tk.name_kn} (${tk.name_en})` : `${tk.name_en} (${tk.name_kn})`}
-                    </option>
-                  ))}
-                </select>
+                  onChange={onSelectTaluk}
+                  placeholder={t('report.taluk.placeholder')}
+                  searchable
+                  searchPlaceholder={lang === 'kn' ? 'ತಾಲೂಕು ಹುಡುಕಿ…' : 'Type to filter taluks…'}
+                  options={VIJAYAPURA_TALUKS.map((tk) => ({
+                    value: tk.id,
+                    label: lang === 'kn' ? tk.name_kn : tk.name_en,
+                  }))}
+                />
               </Field>
 
               {selectedTaluk && (
@@ -579,131 +650,66 @@ export default function ReportIssue() {
               {selectedTaluk && areaType === 'urban' && (
                 <div className="grid gap-4 rounded-lg border border-line bg-canvas p-4 sm:grid-cols-2">
                   <Field label={t('report.ulb.label')} required error={errors.ulb}>
-                    <select
-                      name="ulb_id"
-                      required
-                      className="input"
+                    <SelectBox
                       value={ulbId}
-                      onChange={(e) => {
-                        setUlbId(e.target.value);
+                      onChange={(next) => {
+                        setUlbId(next);
                         setWardNo('');
                         setErrors((x) => ({ ...x, ulb: undefined, ward: undefined }));
                       }}
-                    >
-                      {selectedTaluk.urban_bodies.length > 1 && (
-                        <option value="">{t('report.ulb.placeholder')}</option>
-                      )}
-                      {selectedTaluk.urban_bodies.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {lang === 'kn' ? u.name_kn : u.name_en} — {t('report.ulb.wardsTag', { n: u.wards })}
-                        </option>
-                      ))}
-                    </select>
+                      placeholder={t('report.ulb.placeholder')}
+                      options={selectedTaluk.urban_bodies.map((u) => ({
+                        value: u.id,
+                        label: lang === 'kn' ? u.name_kn : u.name_en,
+                        sublabel: t('report.ulb.wardsTag', { n: u.wards }),
+                      }))}
+                    />
                   </Field>
 
                   <Field label={t('report.ward.label')} required error={errors.ward}>
-                    <select
-                      name="ward_no"
-                      required
-                      disabled={!selectedUlb}
-                      className="input"
+                    <SelectBox
                       value={wardNo}
-                      onChange={(e) => {
-                        setWardNo(e.target.value);
+                      disabled={!selectedUlb}
+                      searchable
+                      searchPlaceholder={lang === 'kn' ? 'ವಾರ್ಡ್ ಸಂಖ್ಯೆ ಹುಡುಕಿ…' : 'Search ward number…'}
+                      onChange={(next) => {
+                        setWardNo(next);
                         setErrors((x) => ({ ...x, ward: undefined }));
                       }}
-                    >
-                      <option value="">{t('report.ward.placeholder')}</option>
-                      {selectedUlb &&
-                        Array.from({ length: selectedUlb.wards }, (_, i) => i + 1).map((n) => (
-                          <option key={n} value={n}>
-                            {t('common.ward')} {n}
-                          </option>
-                        ))}
-                    </select>
+                      placeholder={t('report.ward.placeholder')}
+                      options={
+                        selectedUlb
+                          ? Array.from({ length: selectedUlb.wards }, (_, i) => ({
+                            value: String(i + 1),
+                            label: `${t('common.ward')} ${i + 1}`,
+                          }))
+                          : []
+                      }
+                    />
                   </Field>
                 </div>
               )}
 
               {selectedTaluk && areaType === 'rural' && (
                 <div className="space-y-3 rounded-lg border border-line bg-canvas p-4">
-                  <div className="relative">
-                    <Search
-                      aria-hidden="true"
-                      className="pointer-events-none absolute start-3 top-3.5 size-4 text-ink-faint"
-                    />
-                    <input
-                      type="search"
-                      aria-label={t('report.village.searchPlaceholder')}
-                      placeholder={t('report.village.searchPlaceholder')}
-                      value={villageQuery}
-                      onChange={(e) => setVillageQuery(e.target.value)}
-                      className="input min-h-11 ps-9 text-sm"
-                    />
-                  </div>
-
                   <Field label={t('report.village.label')} required error={!isCustomVillage ? errors.village : undefined}>
-                    <select
-                      name="village_name"
-                      required
-                      className="input"
+                    <SelectBox
                       value={villageName}
-                      onChange={(e) => {
-                        setVillageName(e.target.value);
-                        if (e.target.value !== OTHER_VILLAGE) setCustomVillageName('');
+                      searchable
+                      searchPlaceholder={t('report.village.searchPlaceholder')}
+                      emptyText={t('report.village.noMatch')}
+                      placeholder={t('report.village.placeholder', { n: selectedTaluk.villages.length })}
+                      onChange={(next) => {
+                        setVillageName(next);
+                        if (next !== OTHER_VILLAGE) setCustomVillageName('');
                         setErrors((x) => ({ ...x, village: undefined }));
                       }}
-                    >
-                      <option value="">
-                        {filteredVillages.length === 0
-                          ? t('report.village.noMatch')
-                          : t('report.village.placeholder', { n: filteredVillages.length })}
-                      </option>
-                      {filteredVillages.map((v) => (
-                        <option key={v} value={v}>
-                          {v}
-                        </option>
-                      ))}
-                      <option value={OTHER_VILLAGE}>{t('report.village.otherOption')}</option>
-                    </select>
+                      options={[
+                        ...selectedTaluk.villages.map((v) => ({ value: v, label: v })),
+                        { value: OTHER_VILLAGE, label: t('report.village.otherOption') },
+                      ]}
+                    />
                   </Field>
-
-                  {villageQuery.trim().length > 0 && filteredVillages.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {filteredVillages.slice(0, 8).map((v) => (
-                        <button
-                          key={v}
-                          type="button"
-                          onClick={() => {
-                            setVillageName(v);
-                            setCustomVillageName('');
-                            setErrors((x) => ({ ...x, village: undefined }));
-                          }}
-                          className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${
-                            villageName === v
-                              ? 'border-brand-700 bg-brand-700 text-white'
-                              : 'border-brand-100 bg-surface text-brand-700 hover:bg-brand-50'
-                          }`}
-                        >
-                          {v}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {villageQuery.trim().length >= 2 && filteredVillages.length === 0 && !isCustomVillage && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVillageName(OTHER_VILLAGE);
-                        setCustomVillageName(villageQuery.trim());
-                        setErrors((x) => ({ ...x, village: undefined }));
-                      }}
-                      className="btn btn-secondary btn-sm bg-surface"
-                    >
-                      {t('report.village.otherOption')}: &ldquo;{villageQuery.trim()}&rdquo;
-                    </button>
-                  )}
 
                   {isCustomVillage && (
                     <Field
@@ -718,7 +724,7 @@ export default function ReportIssue() {
                         minLength={2}
                         maxLength={80}
                         placeholder={t('report.village.customPlaceholder')}
-                        className="input"
+                        className="input bg-surface"
                         value={customVillageName}
                         onChange={(e) => {
                           setCustomVillageName(e.target.value);
@@ -733,7 +739,6 @@ export default function ReportIssue() {
               <Field
                 label={t('report.landmark.label')}
                 optionalLabel={t('common.optional')}
-                hint={t('report.landmark.hint')}
               >
                 <input
                   name="landmark"
@@ -749,15 +754,82 @@ export default function ReportIssue() {
 
               <div>
                 {gps ? (
-                  <div className="flex items-center justify-between gap-3 rounded-md border border-ok-200 bg-ok-50 px-3.5 py-2.5 text-sm font-medium text-ok-700">
-                    <span className="flex items-center gap-2">
-                      <Check aria-hidden="true" className="size-4" />
-                      {t('report.gps.done')}
-                    </span>
-                    <button type="button" className="btn btn-secondary btn-sm bg-surface" onClick={() => setGps(null)}>
-                      <X aria-hidden="true" className="size-4" />
-                      {t('report.gps.remove')}
-                    </button>
+                  <div className="space-y-3 rounded-lg border border-ok-200 bg-ok-50 p-4 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex items-center gap-2 font-semibold text-ok-700">
+                        <Check aria-hidden="true" className="size-4 shrink-0" />
+                        <span>{t('report.gps.done')}</span>
+                        {gps.accuracy !== undefined && (
+                          <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-xs font-medium text-ink-soft">
+                            ±{gps.accuracy}m
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm bg-surface"
+                          onClick={useGps}
+                          disabled={gpsState === 'loading'}
+                        >
+                          <RefreshCw
+                            aria-hidden="true"
+                            className={`size-3.5 text-brand-700 ${gpsState === 'loading' ? 'animate-spin' : ''}`}
+                          />
+                          <span>{lang === 'kn' ? 'ನವೀಕರಿಸಿ' : 'Refresh'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm bg-surface"
+                          onClick={() => setGps(null)}
+                        >
+                          <X aria-hidden="true" className="size-4" />
+                          <span>{t('report.gps.remove')}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Suspense
+                        fallback={
+                          <div className="flex h-44 items-center justify-center rounded-md border border-ok-200/70 bg-surface">
+                            <LoaderCircle aria-hidden="true" className="size-5 animate-spin text-brand-700" />
+                          </div>
+                        }
+                      >
+                        <GpsPreviewMap lat={gps.lat} lng={gps.lng} label={t('report.gps.done')} />
+                      </Suspense>
+
+                      <div className="flex flex-col justify-between gap-3 rounded-md border border-ok-200/70 bg-surface p-3.5">
+                        <div className="space-y-3">
+                          <div>
+                            <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+                              {lang === 'kn' ? 'ಅಕ್ಷಾಂಶ (Latitude)' : 'Latitude'}
+                            </p>
+                            <p className="mt-0.5 font-mono text-base font-bold tabular-nums text-ink">
+                              {gps.lat.toFixed(6)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+                              {lang === 'kn' ? 'ರೇಖಾಂಶ (Longitude)' : 'Longitude'}
+                            </p>
+                            <p className="mt-0.5 font-mono text-base font-bold tabular-nums text-ink">
+                              {gps.lng.toFixed(6)}
+                            </p>
+                          </div>
+                        </div>
+                        <a
+                          href={`https://www.openstreetmap.org/?mlat=${encodeURIComponent(gps.lat)}&mlon=${encodeURIComponent(gps.lng)}#map=17/${encodeURIComponent(gps.lat)}/${encodeURIComponent(gps.lng)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 hover:underline"
+                        >
+                          <span>{t('dept.detail.gps')}</span>
+                          <ExternalLink aria-hidden="true" className="size-3.5" />
+                        </a>
+                      </div>
+                    </div>
                   </div>
                 ) : (
                   <button
@@ -799,66 +871,78 @@ export default function ReportIssue() {
               <legend className="px-1 text-base font-bold text-ink">{t('report.step3')}</legend>
 
               <div>
-                <span className="label">
-                  {t('report.photo.label')} <span className="font-normal text-ink-faint">({t('common.optional')})</span>
-                </span>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="label mb-0">
+                    {t('report.photo.label')} <span className="text-alert-700">*</span>
+                  </span>
+                  <span className="font-mono text-xs font-semibold tabular-nums text-ink-soft">
+                    {photos.length} / {LIMITS.maxPhotos}
+                  </span>
+                </div>
                 <input
                   ref={fileRef}
                   id="photo-input"
                   type="file"
                   name="photo_picker"
+                  multiple
                   accept={ACCEPTED_TYPES.join(',')}
                   className="visually-hidden"
-                  onChange={(e) => void onPhoto(e.target.files?.[0])}
+                  onChange={(e) => void onPhotos(e.target.files)}
                   aria-describedby="photo-hint"
                 />
-                {photo ? (
-                  <div className="flex items-center gap-4 rounded-lg border border-line bg-canvas p-3">
-                    <img
-                      src={photo.url}
-                      alt=""
-                      width={80}
-                      height={80}
-                      className="size-20 rounded-md object-cover"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <label htmlFor="photo-input" className="btn btn-secondary btn-sm cursor-pointer bg-surface">
-                        <Camera aria-hidden="true" className="size-4 text-brand-700" />
-                        {t('report.photo.change')}
-                      </label>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm bg-surface"
-                        onClick={() => setPhoto(null)}
+
+                {photos.length > 0 && (
+                  <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {photos.map((p, idx) => (
+                      <div
+                        key={p.url}
+                        className="group relative overflow-hidden rounded-lg border border-line bg-canvas"
                       >
-                        <ImageOff aria-hidden="true" className="size-4" />
-                        {t('report.photo.remove')}
-                      </button>
-                    </div>
+                        <img
+                          src={p.url}
+                          alt={`Upload ${idx + 1}`}
+                          className="aspect-square w-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removePhotoAt(idx)}
+                          aria-label={t('report.photo.remove')}
+                          className="absolute end-1.5 top-1.5 flex size-7 items-center justify-center rounded-full bg-ink/80 text-white transition-colors hover:bg-alert-700"
+                        >
+                          <X aria-hidden="true" className="size-4" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                ) : (
+                )}
+
+                {photos.length < LIMITS.maxPhotos && (
                   <label
                     htmlFor="photo-input"
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => {
                       e.preventDefault();
-                      void onPhoto(e.dataTransfer.files?.[0]);
+                      void onPhotos(e.dataTransfer.files);
                     }}
-                    className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-line-strong bg-canvas/50 px-4 py-6 text-center transition-colors hover:border-brand-700 hover:bg-brand-50/40"
+                    className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed bg-canvas/50 px-4 py-6 text-center transition-colors hover:border-brand-700 hover:bg-brand-50/40 ${errors.photos && photos.length === 0 ? 'border-alert-700 bg-alert-50/40' : 'border-line-strong'
+                      }`}
                   >
                     <span className="flex size-10 items-center justify-center rounded-full bg-brand-50 text-brand-700">
                       <Upload aria-hidden="true" className="size-5" />
                     </span>
-                    <span className="text-sm font-semibold text-brand-700">{t('dept.detail.uploadPrompt')}</span>
+                    <span className="text-sm font-semibold text-brand-700">
+                      {photos.length === 0 ? t('report.photo.dropHint') : t('report.photo.change')}
+                    </span>
                   </label>
                 )}
-                <p id="photo-hint" className="hint">
+
+                <p id="photo-hint" className="hint font-medium text-ink-soft">
                   {t('report.photo.hint')}
                 </p>
-                {photoError && (
+                {(photoError || errors.photos) && (
                   <p role="alert" className="field-error">
                     <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                    {photoError}
+                    {photoError ?? errors.photos}
                   </p>
                 )}
               </div>
@@ -892,39 +976,41 @@ export default function ReportIssue() {
           </div>
         )}
 
-        {/* STEP 3: Mobile Number + Clean Summary + Submit */}
+        {/* STEP 3: Mobile Number + Submit */}
         {step === 3 && (
           <div className="space-y-6">
-            {/* Compact Review Summary */}
-            {category && locationSummary && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand-100 bg-brand-50/70 px-4 py-3 text-sm">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <CategoryIcon category={category} className="size-5 shrink-0 text-brand-700" />
-                  <div className="min-w-0">
-                    <p className="truncate font-bold text-ink">{categoryLabel(category)}</p>
-                    <p className="truncate text-xs text-ink-soft">
-                      {locationSummary}
-                      {landmark.trim() ? ` · ${landmark.trim()}` : ''}
-                    </p>
-                  </div>
-                </div>
-                <button type="button" onClick={() => setStep(1)} className="btn btn-secondary btn-sm bg-surface">
-                  {t('report.prevStep')}
-                </button>
-              </div>
-            )}
-
-            <fieldset className="card p-5 sm:p-6">
+            <fieldset className="card space-y-5 p-5 sm:p-6">
               <legend className="px-1 text-base font-bold text-ink">{t('report.step4')}</legend>
-              <div className="mt-3 max-w-md">
-                <Field label={t('report.phone.label')} required hint={t('report.phone.hint')} error={errors.phone}>
+              <div className="grid max-w-2xl gap-5 sm:grid-cols-2">
+                <Field label={t('report.reporter.label')} required error={errors.reporterName}>
+                  <input
+                    name="reporter_name"
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={LIMITS.reporterName}
+                    autoComplete="name"
+                    placeholder={t('report.reporter.placeholder')}
+                    className="input"
+                    value={reporterName}
+                    enterKeyHint="next"
+                    onChange={(e) => {
+                      setReporterName(e.target.value);
+                      if (errors.reporterName && e.target.value.trim().length >= 2) {
+                        setErrors((x) => ({ ...x, reporterName: undefined }));
+                      }
+                    }}
+                  />
+                </Field>
+
+                <Field label={t('report.phone.label')} required error={errors.phone}>
                   <input
                     name="phone"
                     type="tel"
                     required
                     inputMode="numeric"
                     autoComplete="tel-national"
-                    placeholder="9845012345…"
+                    placeholder="9845012345"
                     maxLength={16}
                     className="input tabular-nums"
                     value={phone}
@@ -976,12 +1062,7 @@ function SuccessCard({
   onReset: () => void;
 }) {
   const { t } = useI18n();
-  const { officer } = useSession();
   const [copied, setCopied] = useState(false);
-  const canOpenDept =
-    Boolean(officer) ||
-    (typeof window !== 'undefined' &&
-      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'));
 
   async function copy() {
     try {
@@ -1015,29 +1096,15 @@ function SuccessCard({
             {copied ? t('common.copied') : ''}
           </span>
         </div>
-        <p className="hint">{t('report.success.saved')}</p>
 
-        <div className="mt-4 rounded-md border border-brand-100 bg-surface px-3.5 py-2.5 text-xs font-medium text-brand-700">
-          {t('report.success.nextStage')}
-        </div>
-
-        <div className="mt-6 flex flex-wrap gap-3">
-          <Link to={`/track/${ticket}`} className="btn btn-primary">
-            {t('report.success.track')}
-          </Link>
-          {canOpenDept && (
-            <Link
-              to={`/department/queue?ticket=${encodeURIComponent(ticket)}`}
-              className="btn btn-secondary bg-surface"
-            >
-              <Building2 aria-hidden="true" className="size-4 text-brand-700" />
-              <span>{t('report.success.openTriage')}</span>
-              <ArrowRight aria-hidden="true" className="size-4" />
-            </Link>
-          )}
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           <button type="button" className="btn btn-secondary bg-surface" onClick={onReset}>
             {t('report.success.another')}
           </button>
+          <Link to={`/track/${ticket}`} className="btn btn-primary min-h-12 px-7 text-base">
+            <span>{t('report.success.track')}</span>
+            <ArrowRight aria-hidden="true" className="size-4" />
+          </Link>
         </div>
       </div>
     </div>

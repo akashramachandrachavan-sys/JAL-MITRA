@@ -12,7 +12,7 @@ import type { AppEnv } from '../types';
 
 export const publicRoutes = new Hono<AppEnv>();
 
-const MULTIPART_MAX = LIMITS.photoBytes + 64 * 1024;
+const MULTIPART_MAX = LIMITS.photoBytes * LIMITS.maxPhotos + 128 * 1024;
 const tooLarge = (c: Context<AppEnv>) => c.json({ error: { code: 'PAYLOAD_TOO_LARGE' } }, 413);
 
 // ---- District configuration (contacts, hotspot thresholds) ------------------
@@ -45,11 +45,12 @@ publicRoutes.post('/reports', bodyLimit({ maxSize: MULTIPART_MAX, onError: tooLa
 
   const form = await c.req.formData();
   const fields: Record<string, string> = {};
-  let photo: File | null = null;
+  const photos: File[] = [];
   for (const [key, value] of form.entries()) {
     if (typeof value === 'string') fields[key] = value;
-    else if (key === 'photo' && value.size > 0) photo = value;
+    else if ((key === 'photo' || key === 'photos') && value.size > 0) photos.push(value);
   }
+  if (photos.length > LIMITS.maxPhotos) throw new ApiError(400, 'VALIDATION', ['photo']);
 
   // Honeypot: real users never see or fill this field. Bots get a convincing fake success.
   if (fields.website) return c.json({ ticket_id: randomTicketId() }, 201);
@@ -68,22 +69,23 @@ publicRoutes.post('/reports', bodyLimit({ maxSize: MULTIPART_MAX, onError: tooLa
   });
   if (!resolved) throw new ApiError(400, 'VALIDATION', ['location']);
 
-  // Photo: size cap, then identify by magic bytes (never trust client MIME headers).
-  let photoKey: string | null = null;
-  let photoBytes: ArrayBuffer | null = null;
-  let photoMime: string | null = null;
-  if (photo) {
-    const file: File = photo;
+  // Photos: size cap & magic-byte sniff for up to 4 images (never trust client MIME headers).
+  const uploadedPhotos: { key: string; bytes: ArrayBuffer; mime: string }[] = [];
+  for (const file of photos) {
     if (file.size > LIMITS.photoBytes) throw new ApiError(413, 'PHOTO_TOO_LARGE');
-    photoBytes = await file.arrayBuffer();
-    const kind = sniffImage(new Uint8Array(photoBytes, 0, Math.min(16, photoBytes.byteLength)));
+    const bytes = await file.arrayBuffer();
+    const kind = sniffImage(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)));
     if (!kind) throw new ApiError(400, 'INVALID_PHOTO');
-    photoKey = `reports/${randomHex(16)}.${kind.ext}`;
-    photoMime = kind.mime;
+    uploadedPhotos.push({
+      key: `reports/${randomHex(16)}.${kind.ext}`,
+      bytes,
+      mime: kind.mime,
+    });
   }
 
-  // Never store raw phone numbers — only a keyed HMAC digest.
+  // Never store raw phone numbers — only a keyed HMAC digest + masked display string.
   const phoneHash = await hmacHex(c.env.PHONE_PEPPER, `91${input.phone}`);
+  const phoneMasked = `${input.phone.slice(0, 5)}•••••`;
   const repo = getRepo(c);
   const sla = CATEGORY_SLA_HOURS[input.category];
 
@@ -93,9 +95,10 @@ publicRoutes.post('/reports', bodyLimit({ maxSize: MULTIPART_MAX, onError: tooLa
   const lat = gpsExact ? input.lat! : resolved.lat;
   const lng = gpsExact ? input.lng! : resolved.lng;
 
-  if (photoKey && photoBytes && photoMime) {
-    await c.env.MEDIA.put(photoKey, photoBytes, { httpMetadata: { contentType: photoMime } });
+  for (const p of uploadedPhotos) {
+    await c.env.MEDIA.put(p.key, p.bytes, { httpMetadata: { contentType: p.mime } });
   }
+  const photoKeys = uploadedPhotos.map((p) => p.key);
 
   try {
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -116,14 +119,16 @@ publicRoutes.post('/reports', bodyLimit({ maxSize: MULTIPART_MAX, onError: tooLa
         lat,
         lng,
         gps_exact: gpsExact,
-        photo_key: photoKey,
+        photo_keys: photoKeys,
+        reporter_name: input.reporter_name ?? null,
         phone_hash: phoneHash,
+        phone_masked: phoneMasked,
       });
       if (result === 'ok') return c.json({ ticket_id: ticket }, 201);
     }
     throw new Error('Could not allocate a unique ticket id');
   } catch (err) {
-    if (photoKey) c.executionCtx.waitUntil(c.env.MEDIA.delete(photoKey));
+    for (const k of photoKeys) c.executionCtx.waitUntil(c.env.MEDIA.delete(k));
     throw err;
   }
 });
@@ -151,6 +156,37 @@ publicRoutes.get('/track/:ticket', async (c) => {
   const report = await getRepo(c).getTrackedReport(ticket);
   if (!report) throw new ApiError(404, 'NOT_FOUND');
   return c.json(report);
+});
+
+// ---- Serve citizen's attached "Before" photo to ticket holder ---------------
+publicRoutes.get('/track/:ticket/photo/:index', async (c) => {
+  await rateLimit(c, c.env.RL_TRACK, 'track_media');
+  const ticket = normaliseTicket(c.req.param('ticket'));
+  if (!ticket) throw new ApiError(404, 'NOT_FOUND');
+
+  const rawIndex = c.req.param('index');
+  if (!/^\d+$/.test(rawIndex)) throw new ApiError(404, 'NOT_FOUND');
+  const idx = Number(rawIndex);
+
+  const keys = await getRepo(c).getReportPhotoKeys(ticket);
+  const key = keys[idx];
+  if (!key || !MEDIA_KEY_PATTERN.test(key) || !key.startsWith('reports/')) {
+    throw new ApiError(404, 'NOT_FOUND');
+  }
+
+  const object = await c.env.MEDIA.get(key);
+  if (!object) throw new ApiError(404, 'NOT_FOUND');
+
+  const ext = key.split('.').pop() ?? '';
+  return new Response(object.body, {
+    headers: {
+      'Content-Type': MEDIA_MIME[ext] ?? 'application/octet-stream',
+      'Content-Length': String(object.size),
+      'Cache-Control': 'private, max-age=1800',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+    },
+  });
 });
 
 // ---- Serve department's "After" resolution proof photo to ticket holder -----

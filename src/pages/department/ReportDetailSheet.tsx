@@ -406,6 +406,12 @@ export function ReportDetailSheet({
                 )}
               </dd>
             </div>
+            {data.reporter_name && (
+              <div>
+                <dt className="text-xs font-medium text-ink-faint">{t('dept.detail.reporter')}</dt>
+                <dd className="mt-0.5 font-semibold text-ink">{data.reporter_name}</dd>
+              </div>
+            )}
             {data.description && (
               <div className="sm:col-span-2">
                 <dt className="text-xs font-medium text-ink-faint">{t('dept.detail.description')}</dt>
@@ -447,28 +453,33 @@ export function ReportDetailSheet({
           )}
 
           {/* Before & After Photos */}
-          {(data.photo_url || data.resolution_photo_url) && (
-            <div className={`grid gap-4 ${data.photo_url && data.resolution_photo_url ? 'sm:grid-cols-2' : ''}`}>
-              {data.photo_url && (
+          {(data.photo_urls.length > 0 || data.resolution_photo_url) && (
+            <div className="space-y-4">
+              {data.photo_urls.length > 0 && (
                 <section>
                   <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">
-                    {t('dept.detail.beforePhoto')}
+                    {t('dept.detail.beforePhoto')} ({data.photo_urls.length})
                   </h3>
-                  <a
-                    href={data.photo_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block overflow-hidden rounded-lg border border-line bg-canvas"
-                  >
-                    <img
-                      src={data.photo_url}
-                      alt={t('dept.detail.beforePhoto')}
-                      width={480}
-                      height={224}
-                      loading="lazy"
-                      className="max-h-56 w-full object-contain"
-                    />
-                  </a>
+                  <div className={`grid gap-2.5 ${data.photo_urls.length > 1 ? 'grid-cols-2' : ''}`}>
+                    {data.photo_urls.map((url, idx) => (
+                      <a
+                        key={url}
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block overflow-hidden rounded-lg border border-line bg-canvas"
+                      >
+                        <img
+                          src={url}
+                          alt={`${t('dept.detail.beforePhoto')} ${idx + 1}`}
+                          width={480}
+                          height={224}
+                          loading="lazy"
+                          className="max-h-52 w-full object-contain"
+                        />
+                      </a>
+                    ))}
+                  </div>
                 </section>
               )}
               {data.resolution_photo_url && (

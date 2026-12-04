@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" fill="none">
+  <rect width="320" height="180" fill="#EEF2F6"/>
+  <!-- Roadside concrete -->
+  <rect y="114" width="320" height="66" fill="#CBD5E1"/>
+  <!-- Open sewage drain channel -->
+  <rect x="0" y="128" width="320" height="52" fill="#4B3B2B"/>
+  <path d="M0 138c28-5 56 5 84 0s56-5 84 0 56 5 84 0 44-4 68 0v42H0v-42z" fill="#3B2E20"/>
+  <!-- Drinking water blue pipe running through sewage -->
+  <rect x="0" y="102" width="320" height="20" fill="#2563EB"/>
+  <rect x="136" y="96" width="48" height="32" rx="4" fill="#1D4ED8" stroke="#1E3A8A" stroke-width="2"/>
+  <!-- Crack & mixing arrows -->
+  <path d="M156 100l6 10-5 7 6 9" stroke="#FDE047" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Dark sewage splashing up into pipe joint -->
+  <path d="M142 138c4-14 14-18 18-18s14 4 18 18H142z" fill="#5C4733"/>
+  <circle cx="140" cy="88" r="4" fill="#5C4733"/>
+  <circle cx="182" cy="86" r="4.5" fill="#5C4733"/>
+  <!-- Biohazard / alert triangle -->
+  <path d="M160 28l24 42h-48l24-42z" fill="#FEE2E2" stroke="#B42318" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M160 44v11M160 61v2" stroke="#B42318" stroke-width="3" stroke-linecap="round"/>
+</svg>

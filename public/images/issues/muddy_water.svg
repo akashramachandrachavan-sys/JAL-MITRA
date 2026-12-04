@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" fill="none">
+  <rect width="320" height="180" fill="#F6F1E9"/>
+  <rect y="142" width="320" height="38" fill="#E6DAC8"/>
+  <!-- Tap & Pipe -->
+  <path d="M24 38h74c12 0 22 10 22 22v14H98V62c0-2-2-4-4-4H24V38z" fill="#64748B"/>
+  <rect x="64" y="22" width="32" height="10" rx="4" fill="#475569"/>
+  <rect x="76" y="32" width="8" height="8" fill="#475569"/>
+  <rect x="94" y="72" width="30" height="7" rx="2" fill="#475569"/>
+  <!-- Muddy stream -->
+  <path d="M105 79c2 18 0 34 2 48h8c2-14 0-30 2-48h-12z" fill="#9A6B32" opacity="0.9"/>
+  <!-- Clear Glass with muddy water & sediment -->
+  <path d="M148 84h72l-8 66c-1 5-5 8-10 8h-36c-5 0-9-3-10-8l-8-66z" fill="#FFFFFF" fill-opacity="0.7" stroke="#94A3B8" stroke-width="3"/>
+  <path d="M152 106h64l-6 42c-1 4-4 7-8 7h-36c-4 0-7-3-8-7l-6-42z" fill="#A67236"/>
+  <path d="M152 106c10-4 22 4 32 0s22-4 32 0v6c-10 3-22-3-32 0s-22 3-32 0v-6z" fill="#C08A47"/>
+  <!-- Sediment particles -->
+  <circle cx="168" cy="142" r="3" fill="#6B441B"/>
+  <circle cx="182" cy="147" r="2.5" fill="#6B441B"/>
+  <circle cx="196" cy="144" r="3.5" fill="#593713"/>
+  <circle cx="174" cy="128" r="2" fill="#784C1E"/>
+  <circle cx="190" cy="133" r="2.2" fill="#784C1E"/>
+  <!-- Muddy droplets -->
+  <path d="M111 86c0 0-5 7-5 10a5 5 0 0 0 10 0c0-3-5-10-5-10z" fill="#8B5A2B"/>
+  <path d="M254 96c0 0-7 11-7 16a7 7 0 0 0 14 0c0-5-7-16-7-16z" fill="#A67236"/>
+  <path d="M276 118c0 0-5 8-5 12a5 5 0 0 0 10 0c0-4-5-12-5-12z" fill="#8B5A2B"/>
+</svg>

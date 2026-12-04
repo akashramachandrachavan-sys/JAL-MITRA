@@ -219,24 +219,21 @@ export default function DepartmentOverview() {
 
             <Link
               to={`/department/queue?status=overdue${talukQuery}`}
-              className={`card p-5 transition-colors ${
-                data.overdue_total > 0 ? 'border-alert-200 hover:border-alert-700' : 'hover:border-brand-600'
-              }`}
+              className={`card p-5 transition-colors ${data.overdue_total > 0 ? 'border-alert-200 hover:border-alert-700' : 'hover:border-brand-600'
+                }`}
             >
               <div className="flex items-center justify-between text-ink-soft">
                 <span className="text-xs font-semibold uppercase tracking-wide">{t('dept.overview.kpi.overdue')}</span>
                 <span
-                  className={`flex size-8 items-center justify-center rounded-md ${
-                    data.overdue_total > 0 ? 'bg-alert-50 text-alert-700' : 'bg-canvas text-ink-soft'
-                  }`}
+                  className={`flex size-8 items-center justify-center rounded-md ${data.overdue_total > 0 ? 'bg-alert-50 text-alert-700' : 'bg-canvas text-ink-soft'
+                    }`}
                 >
                   <Clock aria-hidden="true" className="size-4" />
                 </span>
               </div>
               <p
-                className={`mt-2 text-3xl font-bold tabular-nums ${
-                  data.overdue_total > 0 ? 'text-alert-700' : 'text-ink'
-                }`}
+                className={`mt-2 text-3xl font-bold tabular-nums ${data.overdue_total > 0 ? 'text-alert-700' : 'text-ink'
+                  }`}
               >
                 {formatNumber(data.overdue_total)}
               </p>
@@ -244,24 +241,21 @@ export default function DepartmentOverview() {
 
             <Link
               to={`/department/queue?status=open&sort=urgent${talukQuery}`}
-              className={`card p-5 transition-colors ${
-                data.critical_open > 0 ? 'border-warn-200 hover:border-warn-700' : 'hover:border-brand-600'
-              }`}
+              className={`card p-5 transition-colors ${data.critical_open > 0 ? 'border-warn-200 hover:border-warn-700' : 'hover:border-brand-600'
+                }`}
             >
               <div className="flex items-center justify-between text-ink-soft">
                 <span className="text-xs font-semibold uppercase tracking-wide">{t('dept.overview.kpi.critical')}</span>
                 <span
-                  className={`flex size-8 items-center justify-center rounded-md ${
-                    data.critical_open > 0 ? 'bg-warn-50 text-warn-700' : 'bg-canvas text-ink-soft'
-                  }`}
+                  className={`flex size-8 items-center justify-center rounded-md ${data.critical_open > 0 ? 'bg-warn-50 text-warn-700' : 'bg-canvas text-ink-soft'
+                    }`}
                 >
                   <ShieldAlert aria-hidden="true" className="size-4" />
                 </span>
               </div>
               <p
-                className={`mt-2 text-3xl font-bold tabular-nums ${
-                  data.critical_open > 0 ? 'text-warn-700' : 'text-ink'
-                }`}
+                className={`mt-2 text-3xl font-bold tabular-nums ${data.critical_open > 0 ? 'text-warn-700' : 'text-ink'
+                  }`}
               >
                 {formatNumber(data.critical_open)}
               </p>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" fill="none">
+  <rect width="320" height="180" fill="#F0F6F2"/>
+  <rect y="148" width="320" height="32" fill="#D9E4DC"/>
+  <!-- Overhead tank legs -->
+  <rect x="110" y="102" width="12" height="50" fill="#64748B"/>
+  <rect x="198" y="102" width="12" height="50" fill="#64748B"/>
+  <path d="M122 122l76 22M198 122l-76 22" stroke="#94A3B8" stroke-width="5"/>
+  <!-- Overhead water tank body -->
+  <rect x="96" y="42" width="128" height="64" rx="6" fill="#CBD5E1" stroke="#475569" stroke-width="3"/>
+  <!-- Tilted broken tank lid (open contamination) -->
+  <path d="M92 40l112-16 4 10-112 16-4-10z" fill="#64748B"/>
+  <!-- Green algae & dirty stains on tank -->
+  <path d="M104 68c16 8 28-4 44 6s28 6 44-4 20 6 26 2v32H100V72l4-4z" fill="#6B8E23" opacity="0.72"/>
+  <path d="M118 44v22M148 44v16M186 44v26" stroke="#4D7C0F" stroke-width="4" stroke-linecap="round"/>
+  <!-- Warning circle -->
+  <circle cx="256" cy="54" r="18" fill="#FEE2E2" stroke="#B42318" stroke-width="2.5"/>
+  <path d="M256 44v11M256 61v2" stroke="#B42318" stroke-width="3" stroke-linecap="round"/>
+</svg>

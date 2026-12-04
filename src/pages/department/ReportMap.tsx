@@ -15,7 +15,7 @@ interface ReportMapProps {
 /**
  * Interactive OpenStreetMap view of Vijayapura District complaints.
  *  - Solid markers indicate exact resident GPS pins (`gps_exact: true`).
- *  - Dashed-ring markers indicate approximate ULB/Taluk centroid pins (`gps_exact: false`).
+ *  - Dashed-ring markers indicate approximate ULB/Tsaluk centroid pins (`gps_exact: false`).
  *  - Popup contents are built strictly with DOM nodes (`textContent`) so DOM-based XSS is impossible.
  */
 export function ReportMap({

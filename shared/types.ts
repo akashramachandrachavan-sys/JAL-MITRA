@@ -8,6 +8,7 @@ export const CATEGORIES = [
   'pipe_leak',
   'tank_contamination',
   'no_supply',
+  'other',
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 
@@ -29,6 +30,7 @@ export const CATEGORY_SLA_HOURS: Record<Category, { priority: Priority; hours: n
   bad_smell_taste: { priority: 'high', hours: 24 },
   no_supply: { priority: 'normal', hours: 36 },
   pipe_leak: { priority: 'normal', hours: 48 },
+  other: { priority: 'normal', hours: 48 },
 };
 
 export const STATUSES = ['reported', 'in_progress', 'resolved', 'confirmed', 'rejected'] as const;
@@ -55,6 +57,8 @@ export const LIMITS = {
   advisoryTitle: 140,
   advisoryBody: 600,
   photoBytes: 3 * 1024 * 1024,
+  maxPhotos: 4,
+  reporterName: 80,
 } as const;
 
 // ---- API shapes -------------------------------------------------------------
@@ -137,7 +141,10 @@ export interface TrackedReport extends ReportLocationFields {
   status: Status;
   description: string | null;
   landmark: string | null;
+  reporter_name: string | null;
+  phone_masked: string | null;
   has_photo: boolean;
+  photo_urls: string[];
   has_resolution_photo: boolean;
   resolution_photo_url: string | null;
   ftk: FtkReading | null;
@@ -188,7 +195,8 @@ export interface AdminReportSummary extends ReportLocationFields {
 }
 
 export interface AdminReportDetail extends AdminReportSummary {
-  photo_url: string | null;
+  photo_urls: string[];
+  reporter_name: string | null;
   resolution_photo_url: string | null;
   ftk: FtkReading | null;
   timeline: (TimelineEntry & { actor_name: string | null })[];

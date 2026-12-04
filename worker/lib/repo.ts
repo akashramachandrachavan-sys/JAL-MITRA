@@ -44,8 +44,10 @@ export interface CreateReportInput {
   lat: number | null;
   lng: number | null;
   gps_exact: boolean;
-  photo_key: string | null;
+  photo_keys: string[];
+  reporter_name: string | null;
   phone_hash: string;
+  phone_masked: string;
 }
 
 export interface ListReportsParams {
@@ -84,6 +86,7 @@ export interface Repo {
   getPublicStatus(threshold: number, days: number): Promise<PublicStatus>;
   createReport(input: CreateReportInput): Promise<'ok' | 'collision'>;
   getTrackedReport(ticket: string): Promise<TrackedReport | null>;
+  getReportPhotoKeys(ticket: string): Promise<string[]>;
   getResolutionPhotoKey(ticket: string): Promise<string | null>;
   findTicketsByPhone(phoneHash: string, talukId?: string): Promise<CitizenTicketSummary[]>;
   citizenRespond(ticket: string, phoneHash: string, action: 'confirm' | 'reopen', note: string | null): Promise<string>;
@@ -115,7 +118,7 @@ const MAX_FAILED_LOGINS = 5;
 const LOCK_MINUTES = 15;
 
 const SUMMARY_COLUMNS =
-  'ticket_id,location_key,taluk_id,area_type,ulb_id,ward_no,village_name,category,priority,sla_due_at,status,description,landmark,lat,lng,gps_exact,photo_key,resolution_photo_key,assigned_to,officer_remark,created_at,updated_at';
+  'ticket_id,location_key,taluk_id,area_type,ulb_id,ward_no,village_name,category,priority,sla_due_at,status,description,landmark,lat,lng,gps_exact,photo_keys,resolution_photo_key,assigned_to,officer_remark,created_at,updated_at';
 
 interface RawReportRow {
   id?: string;
@@ -135,7 +138,9 @@ interface RawReportRow {
   lat: number | null;
   lng: number | null;
   gps_exact: boolean;
-  photo_key: string | null;
+  photo_keys: string[];
+  reporter_name?: string | null;
+  phone_masked?: string | null;
   resolution_photo_key: string | null;
   ftk_ph?: number | null;
   ftk_chlorine_ppm?: number | null;
@@ -205,7 +210,7 @@ function toSummary(row: RawReportRow, linemanNameMap: Map<string, string>): Admi
     lat: row.lat,
     lng: row.lng,
     gps_exact: row.gps_exact,
-    has_photo: row.photo_key !== null,
+    has_photo: (row.photo_keys ?? []).length > 0,
     has_resolution_photo: row.resolution_photo_key !== null,
     assigned_to: row.assigned_to,
     assigned_name: row.assigned_to ? (linemanNameMap.get(row.assigned_to) ?? null) : null,
@@ -250,8 +255,10 @@ function createSupabaseRepo(env: Env): Repo {
         p_lat: input.lat,
         p_lng: input.lng,
         p_gps_exact: input.gps_exact,
-        p_photo_key: input.photo_key,
+        p_photo_keys: input.photo_keys,
+        p_reporter_name: input.reporter_name,
         p_phone_hash: input.phone_hash,
+        p_phone_masked: input.phone_masked,
       });
       if (!error) return 'ok';
       if (error.code === '23505') return 'collision';
@@ -269,7 +276,7 @@ function createSupabaseRepo(env: Env): Repo {
       const { data: report, error } = await db
         .from('reports')
         .select(
-          'id,ticket_id,location_key,taluk_id,area_type,ulb_id,ward_no,village_name,category,priority,sla_due_at,status,description,landmark,photo_key,resolution_photo_key,ftk_ph,ftk_chlorine_ppm,ftk_turbidity,ftk_lab_sample_id,assigned_to,officer_remark,created_at,updated_at',
+          'id,ticket_id,location_key,taluk_id,area_type,ulb_id,ward_no,village_name,category,priority,sla_due_at,status,description,landmark,reporter_name,phone_masked,photo_keys,resolution_photo_key,ftk_ph,ftk_chlorine_ppm,ftk_turbidity,ftk_lab_sample_id,assigned_to,officer_remark,created_at,updated_at',
         )
         .eq('ticket_id', ticket)
         .maybeSingle();
@@ -306,7 +313,10 @@ function createSupabaseRepo(env: Env): Repo {
         status: r.status,
         description: r.description,
         landmark: r.landmark,
-        has_photo: r.photo_key !== null,
+        reporter_name: r.reporter_name ?? null,
+        phone_masked: r.phone_masked ?? null,
+        has_photo: (r.photo_keys ?? []).length > 0,
+        photo_urls: (r.photo_keys ?? []).map((_, idx) => `/api/track/${encodeURIComponent(r.ticket_id)}/photo/${idx}`),
         has_resolution_photo: r.resolution_photo_key !== null,
         resolution_photo_url: r.resolution_photo_key ? `/api/track/${encodeURIComponent(r.ticket_id)}/resolution-photo` : null,
         ftk: buildFtk(r),
@@ -317,6 +327,16 @@ function createSupabaseRepo(env: Env): Repo {
         updated_at: r.updated_at,
         timeline: (logsRes.data ?? []) as TimelineEntry[],
       };
+    },
+
+    async getReportPhotoKeys(ticket) {
+      const { data, error } = await db
+        .from('reports')
+        .select('photo_keys')
+        .eq('ticket_id', ticket)
+        .maybeSingle();
+      if (error) throw error;
+      return (data as { photo_keys: string[] | null } | null)?.photo_keys ?? [];
     },
 
     async getResolutionPhotoKey(ticket) {
@@ -537,7 +557,7 @@ function createSupabaseRepo(env: Env): Repo {
     async getAdminReport(ticket) {
       const { data: report, error } = await db
         .from('reports')
-        .select(`id,${SUMMARY_COLUMNS},ftk_ph,ftk_chlorine_ppm,ftk_turbidity,ftk_lab_sample_id`)
+        .select(`id,${SUMMARY_COLUMNS},reporter_name,ftk_ph,ftk_chlorine_ppm,ftk_turbidity,ftk_lab_sample_id`)
         .eq('ticket_id', ticket)
         .maybeSingle();
       if (error) throw error;
@@ -557,7 +577,8 @@ function createSupabaseRepo(env: Env): Repo {
       const row = report as unknown as RawReportRow;
       return {
         ...toSummary(row, lmMap),
-        photo_url: row.photo_key ? `/api/admin/media/${row.photo_key}` : null,
+        photo_urls: (row.photo_keys ?? []).map((k) => `/api/admin/media/${k}`),
+        reporter_name: row.reporter_name ?? null,
         resolution_photo_url: row.resolution_photo_key ? `/api/admin/media/${row.resolution_photo_key}` : null,
         ftk: buildFtk(row),
         timeline: (logsRes.data ?? []) as AdminReportDetail['timeline'],

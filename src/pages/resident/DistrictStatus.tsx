@@ -8,14 +8,12 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import type { Category } from '../../../shared/types';
 import {
   DISTRICT_TOTALS,
-  formatLocationLabel,
   VIJAYAPURA_TALUKS,
 } from '../../../shared/vijayapura';
-import { CategoryIcon, Notice, Spinner } from '../../components/ui';
-import { useI18n, type TKey } from '../../i18n';
+import { Notice, Spinner } from '../../components/ui';
+import { useI18n } from '../../i18n';
 import { api } from '../../lib/api';
 import { telHref, useMeta, usePageTitle } from '../../lib/meta';
 import { useAsync } from '../../lib/use-async';
@@ -29,8 +27,6 @@ export default function DistrictStatus() {
   const [query, setQuery] = useState('');
   const [onlyAlerts, setOnlyAlerts] = useState(false);
 
-  const days = meta?.hotspot.days ?? 7;
-  const alerts = status.data?.alerts ?? [];
   const talukStats = useMemo(
     () => new Map((status.data?.taluks ?? []).map((ts) => [ts.taluk_id, ts])),
     [status.data],
@@ -85,39 +81,6 @@ export default function DistrictStatus() {
           <button type="button" className="btn btn-secondary btn-sm mt-2" onClick={status.reload}>
             {t('common.retry')}
           </button>
-        </Notice>
-      )}
-
-      {/* Active Contamination Hotspots */}
-      {alerts.length > 0 && (
-        <section className="space-y-4" aria-label={t('statusPage.title')}>
-          <div className="grid gap-3 lg:grid-cols-2">
-            {alerts.map((a) => {
-              const loc = formatLocationLabel(a, lang);
-              return (
-                <Notice
-                  key={a.location_key}
-                  tone="alert"
-                  role="alert"
-                  title={t('home.alert.title', { location: `${loc.primary} (${loc.secondary})` })}
-                >
-                  <p>{t('home.alert.body', { count: a.recent, days })}</p>
-                  {a.top_category && (
-                    <p className="mt-2 flex items-center gap-2 font-medium text-alert-700">
-                      <CategoryIcon category={a.top_category as Category} className="size-4" />
-                      {t(`cat.${a.top_category}` as TKey)}
-                    </p>
-                  )}
-                </Notice>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {status.data && alerts.length === 0 && (
-        <Notice tone="ok" title={t('home.alert.none')}>
-          {t('home.alert.noneBody', { days })}
         </Notice>
       )}
 

@@ -79,7 +79,7 @@ create table public.reports (
   village_name          text check (village_name is null or char_length(village_name) between 2 and 80),
   category              text not null check (category in (
                           'muddy_water', 'bad_smell_taste', 'sewage_mixing',
-                          'pipe_leak', 'tank_contamination', 'no_supply')),
+                          'pipe_leak', 'tank_contamination', 'no_supply', 'other')),
   priority              text not null check (priority in ('critical', 'high', 'normal')),
   sla_due_at            timestamptz not null,
   description           text check (description is null or char_length(description) <= 500),
@@ -87,7 +87,9 @@ create table public.reports (
   lat                   double precision check (lat is null or lat between -90 and 90),
   lng                   double precision check (lng is null or lng between -180 and 180),
   gps_exact             boolean not null default false,
-  photo_key             text check (photo_key is null or photo_key ~ '^reports/[0-9a-f]{32}\.(jpg|png|webp)$'),
+  photo_keys            text[] not null default '{}' check (cardinality(photo_keys) <= 4),
+  reporter_name         text check (reporter_name is null or char_length(reporter_name) between 2 and 80),
+  phone_masked          text check (phone_masked is null or char_length(phone_masked) <= 20),
   resolution_photo_key  text check (resolution_photo_key is null or resolution_photo_key ~ '^resolutions/[0-9a-f]{32}\.(jpg|png|webp)$'),
   ftk_ph                numeric(4,2) check (ftk_ph is null or ftk_ph between 0 and 14),
   ftk_chlorine_ppm      numeric(4,2) check (ftk_chlorine_ppm is null or ftk_chlorine_ppm between 0 and 10),
@@ -179,8 +181,10 @@ create or replace function public.jm_create_report(
   p_lat           double precision,
   p_lng           double precision,
   p_gps_exact     boolean,
-  p_photo_key     text,
-  p_phone_hash    text
+  p_photo_keys    text[],
+  p_reporter_name text,
+  p_phone_hash    text,
+  p_phone_masked  text default null
 ) returns text
 language plpgsql
 security invoker
@@ -215,12 +219,12 @@ begin
 
   insert into reports (
     ticket_id, location_key, taluk_id, area_type, ulb_id, ward_no, village_name,
-    category, priority, sla_due_at, description, landmark, lat, lng, gps_exact, photo_key, phone_hash
+    category, priority, sla_due_at, description, landmark, lat, lng, gps_exact, photo_keys, reporter_name, phone_hash, phone_masked
   )
   values (
     p_ticket, p_location_key, p_taluk_id, p_area_type, p_ulb_id, p_ward_no, p_village_name,
     p_category, p_priority, now() + make_interval(hours => p_sla_hours),
-    p_description, p_landmark, p_lat, p_lng, p_gps_exact, p_photo_key, p_phone_hash
+    p_description, p_landmark, p_lat, p_lng, p_gps_exact, coalesce(p_photo_keys, '{}'), p_reporter_name, p_phone_hash, p_phone_masked
   )
   returning id into v_id;
 

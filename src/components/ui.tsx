@@ -10,6 +10,7 @@ import {
   Inbox,
   Info,
   Megaphone,
+  MessageSquarePlus,
   ShieldAlert,
   ShieldCheck,
   TriangleAlert,
@@ -30,6 +31,7 @@ export const CATEGORY_ICONS: Record<Category, LucideIcon> = {
   pipe_leak: Wrench,
   tank_contamination: FlaskConical,
   no_supply: DropletOff,
+  other: MessageSquarePlus,
 };
 
 export function CategoryIcon({ category, className = 'size-5' }: { category: Category; className?: string }) {

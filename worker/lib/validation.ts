@@ -43,6 +43,7 @@ export const reportSchema = z
     village_name: optionalText(80),
     custom_village: z.preprocess((v) => v === true || v === 'true', z.boolean().default(false)),
     category: z.enum(CATEGORIES),
+    reporter_name: optionalText(LIMITS.reporterName),
     phone: phoneSchema,
     description: optionalText(LIMITS.description),
     landmark: optionalText(LIMITS.landmark),
