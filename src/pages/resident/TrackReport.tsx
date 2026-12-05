@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Building2,
   Check,
   Image as ImageIcon,
   LoaderCircle,
@@ -7,11 +8,17 @@ import {
   Phone,
   RotateCcw,
   Search,
+  ShieldAlert,
   TriangleAlert,
   Wrench,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import {
+  DEPARTMENT_CATALOG,
+  getHandlingOfficeLabel,
+  getTierLabel,
+} from '../../../shared/departments';
 import {
   CITIZEN_STEPS,
   LIMITS,
@@ -23,10 +30,12 @@ import { formatLocationLabel, VIJAYAPURA_TALUKS } from '../../../shared/vijayapu
 import { Field } from '../../components/Field';
 import {
   CategoryIcon,
+  DepartmentBadge,
   FtkCard,
   Notice,
   Spinner,
   StatusBadge,
+  TierBadge,
 } from '../../components/ui';
 import { useI18n, type TKey } from '../../i18n';
 import { api, ApiClientError } from '../../lib/api';
@@ -281,7 +290,8 @@ export default function TrackReport() {
                                   </p>
                                   <p className="text-xs text-ink-faint">{formatDate(item.created_at, true)}</p>
                                 </div>
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {item.current_dept && <DepartmentBadge department={item.current_dept} compact />}
                                   <StatusBadge status={item.status} />
                                   <ArrowRight aria-hidden="true" className="size-4 text-brand-700" />
                                 </div>
@@ -325,10 +335,12 @@ function ReportView({ report, onChanged }: { report: TrackedReport; onChanged: (
   const [actionBanner, setActionBanner] = useState<'confirm' | 'reopen' | null>(null);
   const loc = formatLocationLabel(report, lang);
 
+  const handlingOffice = getHandlingOfficeLabel(report, report.current_dept, report.authority_tier, lang);
+  const currentDeptIdx = report.dept_pipeline.indexOf(report.current_dept);
   const reachedIdx = CITIZEN_STEPS.indexOf(report.status as CitizenStep);
   const stageOwners: { step: CitizenStep; role: string }[] = [
     { step: 'reported', role: t('track.owner.resident') },
-    { step: 'in_progress', role: t('track.owner.officer') },
+    { step: 'in_progress', role: handlingOffice.officerTitle },
     { step: 'resolved', role: report.assigned_lineman_name ?? t('track.owner.field') },
     { step: 'confirmed', role: t('track.owner.resident') },
   ];
@@ -469,6 +481,101 @@ function ReportView({ report, onChanged }: { report: TrackedReport; onChanged: (
           )}
         </dl>
 
+        {/* Department Handling, Hierarchy & Handoff Pipeline */}
+        <div className="mt-5 rounded-lg border border-brand-100 bg-brand-50/50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-brand-700">
+              <Building2 aria-hidden="true" className="size-3.5" />
+              {t('track.deptCard.title')}
+            </p>
+            <TierBadge tier={report.authority_tier} />
+          </div>
+
+          <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-xs font-medium text-ink-faint">{t('track.deptCard.currentDept')}</dt>
+              <dd className="mt-1">
+                <DepartmentBadge department={report.current_dept} />
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-ink-faint">{t('track.deptCard.handlingOffice')}</dt>
+              <dd className="mt-0.5 font-semibold text-ink">{handlingOffice.office}</dd>
+              <dd className="text-xs text-ink-soft">{handlingOffice.officerTitle}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-ink-faint">{t('track.deptCard.assignedTo')}</dt>
+              <dd className="mt-0.5 flex flex-wrap items-center gap-2 font-semibold text-ink">
+                {report.assigned_lineman_name ? (
+                  <>
+                    <span>{report.assigned_lineman_name}</span>
+                    {report.assigned_lineman_phone && (
+                      <a href={telHref(report.assigned_lineman_phone)} className="btn btn-secondary btn-sm min-h-7 bg-surface px-2.5 text-xs">
+                        <Phone aria-hidden="true" className="size-3.5 text-brand-700" />
+                        {report.assigned_lineman_phone}
+                      </a>
+                    )}
+                  </>
+                ) : (
+                  <span className="font-normal text-ink-soft">{t('track.deptCard.awaitingWorker')}</span>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-ink-faint">{t('track.deptCard.nextDept')}</dt>
+              <dd className="mt-1">
+                {report.next_dept ? (
+                  <DepartmentBadge department={report.next_dept} compact />
+                ) : (
+                  <span className="text-xs font-medium text-ink-soft">{t('track.deptCard.finalStage')}</span>
+                )}
+              </dd>
+            </div>
+          </dl>
+
+          {report.dept_pipeline.length > 1 && (
+            <div className="mt-4 border-t border-brand-100 pt-3">
+              <p className="mb-2 text-xs font-semibold text-ink-soft">{t('track.deptCard.pipelineTitle')}</p>
+              <ol className="flex flex-wrap items-center gap-2">
+                {report.dept_pipeline.map((deptId, idx) => {
+                  const isClosed = report.status === 'resolved' || report.status === 'confirmed';
+                  const done = isClosed || (currentDeptIdx !== -1 && idx < currentDeptIdx);
+                  const active = !isClosed && deptId === report.current_dept;
+                  const info = DEPARTMENT_CATALOG[deptId];
+                  const label = lang === 'kn' ? info.short_kn : info.short_en;
+                  const stateLabel = done
+                    ? t('track.deptCard.done')
+                    : active
+                      ? t('track.deptCard.active')
+                      : t('track.deptCard.upcoming');
+                  return (
+                    <li key={`${deptId}-${idx}`} className="flex items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold ${
+                          done
+                            ? 'border-ok-200 bg-ok-50 text-ok-700'
+                            : active
+                              ? 'border-brand-600 bg-surface text-brand-800 shadow-2xs'
+                              : 'border-line bg-surface/60 text-ink-faint'
+                        }`}
+                      >
+                        <span className="font-mono tabular-nums">{idx + 1}.</span>
+                        <span>{label}</span>
+                        <span className="rounded bg-canvas px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide">
+                          {stateLabel}
+                        </span>
+                      </span>
+                      {idx < report.dept_pipeline.length - 1 && (
+                        <ArrowRight aria-hidden="true" className="size-3.5 text-ink-faint" />
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          )}
+        </div>
+
         {/* Assigned Field Lineman Contact Strip */}
         {report.assigned_lineman_name && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-brand-100 bg-brand-50 px-4 py-3 text-sm">
@@ -556,7 +663,7 @@ function ReportView({ report, onChanged }: { report: TrackedReport; onChanged: (
 }
 
 function Timeline({ report }: { report: TrackedReport }) {
-  const { t, formatDate } = useI18n();
+  const { t, lang, formatDate } = useI18n();
   const reached = CITIZEN_STEPS.indexOf(report.status as CitizenStep);
 
   return (
@@ -566,7 +673,11 @@ function Timeline({ report }: { report: TrackedReport }) {
         const entries = report.timeline.filter(
           (log) =>
             log.event === STEP_EVENT[step] ||
-            (step === 'in_progress' && (log.event === 'reopened' || log.event === 'progress_note')),
+            (step === 'in_progress' &&
+              (log.event === 'reopened' ||
+                log.event === 'progress_note' ||
+                log.event === 'handoff' ||
+                log.event === 'escalated')),
         );
         const last = i === CITIZEN_STEPS.length - 1;
 
@@ -616,6 +727,21 @@ function Timeline({ report }: { report: TrackedReport }) {
                     <p className="mt-1 flex items-start gap-1.5 text-sm font-medium text-warn-700">
                       <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                       {t('track.reopened')}
+                    </p>
+                  )}
+                  {log.event === 'handoff' && log.department && log.to_department && (
+                    <p className="mt-1 flex items-start gap-1.5 text-sm font-semibold text-brand-700">
+                      <ArrowRight aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                      {t('track.log.handoff', {
+                        from: lang === 'kn' ? DEPARTMENT_CATALOG[log.department].short_kn : DEPARTMENT_CATALOG[log.department].short_en,
+                        to: lang === 'kn' ? DEPARTMENT_CATALOG[log.to_department].short_kn : DEPARTMENT_CATALOG[log.to_department].short_en,
+                      })}
+                    </p>
+                  )}
+                  {log.event === 'escalated' && log.tier && (
+                    <p className="mt-1 flex items-start gap-1.5 text-sm font-semibold text-alert-700">
+                      <ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                      {t('track.log.escalated', { tier: getTierLabel(log.tier, lang) })}
                     </p>
                   )}
                   {log.note && (

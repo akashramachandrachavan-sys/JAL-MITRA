@@ -18,10 +18,15 @@ import {
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CATEGORIES, LIMITS, type Category } from '../../../shared/types';
+import {
+  DEPARTMENT_CATALOG,
+  getHandlingOfficeLabel,
+  resolveDepartmentRouting,
+} from '../../../shared/departments';
 import { getTaluk, VIJAYAPURA_TALUKS, type AreaType } from '../../../shared/vijayapura';
 import { Field } from '../../components/Field';
 import { SelectBox } from '../../components/SelectBox';
-import { CategoryIcon, Notice } from '../../components/ui';
+import { CategoryIcon, DepartmentBadge, Notice } from '../../components/ui';
 import { useI18n, type TKey } from '../../i18n';
 import { api, ApiClientError } from '../../lib/api';
 import { ACCEPTED_TYPES, prepareImage } from '../../lib/image';
@@ -197,6 +202,26 @@ export default function ReportIssue() {
     [selectedTaluk, ulbId],
   );
   const isCustomVillage = villageName === OTHER_VILLAGE;
+  const routingPreview = useMemo(
+    () => (category ? resolveDepartmentRouting(areaType, category) : null),
+    [areaType, category],
+  );
+  const routingOffice = useMemo(() => {
+    if (!routingPreview || !selectedTaluk) return null;
+    const village =
+      areaType === 'rural' ? (isCustomVillage ? customVillageName.trim() : villageName) || null : null;
+    return getHandlingOfficeLabel(
+      {
+        taluk_id: selectedTaluk.id,
+        area_type: areaType,
+        ulb_id: areaType === 'urban' ? ulbId || null : null,
+        village_name: village,
+      },
+      routingPreview.current_dept,
+      routingPreview.authority_tier,
+      lang,
+    );
+  }, [routingPreview, selectedTaluk, areaType, isCustomVillage, customVillageName, villageName, ulbId, lang]);
 
   function onSelectTaluk(nextId: string) {
     setTalukId(nextId);
@@ -420,7 +445,17 @@ export default function ReportIssue() {
     if (searchParams.size > 0) setSearchParams({}, { replace: true });
   }
 
-  if (ticket) return <SuccessCard ticket={ticket} headingRef={successRef} onReset={resetForm} />;
+  if (ticket) {
+    return (
+      <SuccessCard
+        ticket={ticket}
+        headingRef={successRef}
+        onReset={resetForm}
+        routingDept={routingPreview?.current_dept ?? null}
+        routingOffice={routingOffice?.office ?? null}
+      />
+    );
+  }
 
   const errorList = Object.values(errors).filter(Boolean) as string[];
 
@@ -855,6 +890,31 @@ export default function ReportIssue() {
               </div>
             </fieldset>
 
+            {routingPreview && (
+              <div className="rounded-lg border border-brand-100 bg-brand-50/70 p-4 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-ink-soft">
+                    {t('report.routingPreview', { dept: '' }).replace(/:\s*$/, '')}:
+                  </span>
+                  <DepartmentBadge department={routingPreview.current_dept} />
+                </div>
+                {routingOffice && (
+                  <p className="mt-1.5 text-xs font-medium text-ink">
+                    {t('report.routingOffice', { office: `${routingOffice.office} (${routingOffice.officerTitle})` })}
+                  </p>
+                )}
+                {routingPreview.dept_pipeline.length > 1 && (
+                  <p className="mt-1 text-xs text-ink-soft">
+                    {t('report.routingPipeline', {
+                      steps: routingPreview.dept_pipeline
+                        .map((d) => (lang === 'kn' ? DEPARTMENT_CATALOG[d].short_kn : DEPARTMENT_CATALOG[d].short_en))
+                        .join(' → '),
+                    })}
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="flex justify-end">
               <button type="button" onClick={goToStep2} className="btn btn-primary min-h-11 px-6">
                 <span>{t('report.nextStep')}</span>
@@ -1056,10 +1116,14 @@ function SuccessCard({
   ticket,
   headingRef,
   onReset,
+  routingDept,
+  routingOffice,
 }: {
   ticket: string;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   onReset: () => void;
+  routingDept: keyof typeof DEPARTMENT_CATALOG | null;
+  routingOffice: string | null;
 }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
@@ -1088,6 +1152,13 @@ function SuccessCard({
         <div className="mt-6 rounded-lg border border-line bg-surface p-5">
           <p className="text-sm font-medium text-ink-soft">{t('report.success.ticket')}</p>
           <p className="mt-1 font-mono text-3xl font-bold tracking-wider text-brand-700 select-all">{ticket}</p>
+          {routingDept && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs text-ink-soft">
+              <span className="font-medium">{t('report.success.routedTo')}:</span>
+              <DepartmentBadge department={routingDept} compact />
+              {routingOffice && <span className="text-ink-faint">· {routingOffice}</span>}
+            </div>
+          )}
           <button type="button" onClick={() => void copy()} className="btn btn-secondary btn-sm mt-3">
             {copied ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}
             {copied ? t('common.copied') : t('common.copy')}

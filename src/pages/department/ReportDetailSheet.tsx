@@ -1,5 +1,7 @@
 import {
+  ArrowRight,
   ArrowUpRight,
+  Building2,
   Camera,
   CheckCircle2,
   ExternalLink,
@@ -9,23 +11,34 @@ import {
   MapPin,
   MessageSquare,
   Phone,
+  ShieldAlert,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { Link } from 'react-router';
+import {
+  DEPARTMENT_CATALOG,
+  DEPARTMENTS,
+  getHandlingOfficeLabel,
+  getTierLabel,
+  type AuthorityTier,
+  type DepartmentId,
+} from '../../../shared/departments';
 import { LIMITS, type Lineman, type TurbidityLevel } from '../../../shared/types';
 import { formatLocationLabel, getTaluk } from '../../../shared/vijayapura';
 import { Field } from '../../components/Field';
 import { Sheet } from '../../components/Sheet';
 import {
   CategoryIcon,
+  DepartmentBadge,
   FtkCard,
   Notice,
   PriorityBadge,
   SlaBadge,
   Spinner,
   StatusBadge,
+  TierBadge,
 } from '../../components/ui';
 import { useI18n, type TKey } from '../../i18n';
 import { api, ApiClientError, type AdminUpdateAction } from '../../lib/api';
@@ -64,6 +77,8 @@ export function ReportDetailSheet({
     initialMode ?? (context === 'field' ? 'resolve' : 'start'),
   );
   const [assigneeId, setAssigneeId] = useState('');
+  const [targetDept, setTargetDept] = useState<DepartmentId>('water_lab');
+  const [targetTier, setTargetTier] = useState<AuthorityTier>(2);
   const [remark, setRemark] = useState('');
 
   // After-work resolution proof photo state
@@ -112,13 +127,25 @@ export function ReportDetailSheet({
       const candidates = linemen
         .filter((l) => l.active && l.taluk_id === detail.data!.taluk_id)
         .sort((a, b) => {
+          const aDept = a.department === detail.data!.current_dept ? 0 : a.department === null ? 1 : 2;
+          const bDept = b.department === detail.data!.current_dept ? 0 : b.department === null ? 1 : 2;
           const aExact = detail.data!.ulb_id && a.ulb_id === detail.data!.ulb_id ? 0 : 1;
           const bExact = detail.data!.ulb_id && b.ulb_id === detail.data!.ulb_id ? 0 : 1;
-          return aExact - bExact || a.open_count - b.open_count;
+          return aDept - bDept || aExact - bExact || a.open_count - b.open_count;
         });
       const fallback = linemen.find((l) => l.active);
       setAssigneeId(candidates[0]?.id ?? fallback?.id ?? '');
     }
+
+    const fallbackNextDept: DepartmentId =
+      detail.data.next_dept ??
+      (detail.data.current_dept === 'water_lab'
+        ? detail.data.area_type === 'urban'
+          ? 'ulb_water'
+          : 'rdwsd_gp'
+        : 'water_lab');
+    setTargetDept(fallbackNextDept);
+    setTargetTier(Math.min(3, detail.data.authority_tier + 1) as AuthorityTier);
 
     if (detail.data.ftk) {
       setFtkPh(detail.data.ftk.ph !== null ? String(detail.data.ftk.ph) : '');
@@ -186,11 +213,16 @@ export function ReportDetailSheet({
     // Require uploading a repair proof photo when resolving (unless already attached)
     const missingProofPhoto = mode === 'resolve' && !afterPhoto && !data.has_resolution_photo;
 
-    // Auto-fill clean official note if left empty during Assign or Resolve; require explicit reason only for Reject/Progress
+    // Auto-fill clean official note if left empty during Assign, Resolve, Handoff, or Escalate
     let finalRemark = remark.trim();
     if (!finalRemark) {
       if (mode === 'start' && chosenWorker) {
         finalRemark = `Assigned field worker ${chosenWorker.name} for on-site inspection and repair.`;
+      } else if (mode === 'handoff') {
+        const toLabel = DEPARTMENT_CATALOG[targetDept].short_en;
+        finalRemark = `Completed current department stage and transferred complaint to ${toLabel}.`;
+      } else if (mode === 'escalate') {
+        finalRemark = `Escalated to ${getTierLabel(targetTier, 'en')} for priority intervention.`;
       } else if (mode === 'resolve') {
         finalRemark = chosenWorker
           ? `Field repair completed by ${chosenWorker.name} and verified with uploaded proof photo.`
@@ -230,7 +262,9 @@ export function ReportDetailSheet({
       } else {
         await api.admin.update(ticket, {
           action: mode,
-          ...(mode !== 'reject' && assigneeId ? { assignee_id: assigneeId } : {}),
+          ...(mode !== 'reject' && mode !== 'escalate' && assigneeId ? { assignee_id: assigneeId } : {}),
+          ...(mode === 'handoff' ? { target_dept: targetDept } : {}),
+          ...(mode === 'escalate' ? { target_tier: targetTier } : {}),
           remark: finalRemark,
           ...(mode !== 'reject' && parsedPh !== undefined && !Number.isNaN(parsedPh) ? { ftk_ph: parsedPh } : {}),
           ...(mode !== 'reject' && parsedChl !== undefined && !Number.isNaN(parsedChl)
@@ -300,16 +334,35 @@ export function ReportDetailSheet({
     data?.status === 'reported'
       ? [
           { id: 'start', label: t('dept.detail.modeStart') },
+          {
+            id: 'handoff',
+            label: data.next_dept
+              ? t('dept.detail.handoffNextCta', {
+                  dept: lang === 'kn' ? DEPARTMENT_CATALOG[data.next_dept].short_kn : DEPARTMENT_CATALOG[data.next_dept].short_en,
+                })
+              : t('dept.detail.modeHandoff'),
+          },
+          ...(data.authority_tier < 3 ? [{ id: 'escalate' as const, label: t('dept.detail.modeEscalate') }] : []),
           { id: 'resolve', label: t('dept.detail.modeResolve') },
           { id: 'reject', label: t('dept.detail.modeReject') },
         ]
       : data?.status === 'in_progress'
         ? [
             { id: 'resolve', label: t('dept.detail.modeResolve') },
+            {
+              id: 'handoff',
+              label: data.next_dept
+                ? t('dept.detail.handoffNextCta', {
+                    dept: lang === 'kn' ? DEPARTMENT_CATALOG[data.next_dept].short_kn : DEPARTMENT_CATALOG[data.next_dept].short_en,
+                  })
+                : t('dept.detail.modeHandoff'),
+            },
             { id: 'progress', label: t('dept.detail.modeProgress') },
+            ...(data.authority_tier < 3 ? [{ id: 'escalate' as const, label: t('dept.detail.modeEscalate') }] : []),
             { id: 'reject', label: t('dept.detail.modeReject') },
           ]
         : [];
+  const handlingOffice = data ? getHandlingOfficeLabel(data, data.current_dept, data.authority_tier, lang) : null;
 
   return (
     <Sheet title={t('dept.detail.title', { ticket })} onClose={onClose}>
@@ -354,6 +407,42 @@ export function ReportDetailSheet({
           </div>
 
           {savedBanner && <Notice tone="ok" role="status" title={t('dept.detail.saved')} />}
+
+          {/* Department Routing & Authority Tier Card */}
+          {handlingOffice && (
+            <div className="rounded-lg border border-brand-100 bg-brand-50/50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-brand-700">
+                  <Building2 aria-hidden="true" className="size-3.5" />
+                  {t('dept.detail.deptSection')}
+                </p>
+                <TierBadge tier={data.authority_tier} />
+              </div>
+              <dl className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
+                <div>
+                  <dt className="font-medium text-ink-faint">{t('dept.detail.currentDept')}</dt>
+                  <dd className="mt-1">
+                    <DepartmentBadge department={data.current_dept} />
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-medium text-ink-faint">{t('dept.detail.handlingOffice')}</dt>
+                  <dd className="mt-0.5 font-semibold text-ink">{handlingOffice.office}</dd>
+                  <dd className="text-ink-soft">{handlingOffice.officerTitle}</dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="font-medium text-ink-faint">{t('dept.detail.nextDept')}</dt>
+                  <dd className="mt-1 flex flex-wrap items-center gap-2">
+                    {data.next_dept ? (
+                      <DepartmentBadge department={data.next_dept} compact />
+                    ) : (
+                      <span className="font-medium text-ink-soft">{t('dept.detail.noNextDept')}</span>
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          )}
 
           {/* Complaint metadata card */}
           <dl className="grid gap-4 rounded-lg border border-line bg-canvas p-4 text-sm sm:grid-cols-2">
@@ -550,7 +639,43 @@ export function ReportDetailSheet({
                 )}
               </div>
 
-              {mode !== 'reject' && (
+              {mode === 'handoff' && (
+                <Field label={t('dept.detail.handoffTarget')} required hint={t('dept.detail.handoffHint')}>
+                  <select
+                    name="target_dept"
+                    className="input"
+                    value={targetDept}
+                    onChange={(e) => setTargetDept(e.target.value as DepartmentId)}
+                  >
+                    {DEPARTMENTS.filter((d) => d !== data.current_dept).map((d) => (
+                      <option key={d} value={d}>
+                        {lang === 'kn' ? DEPARTMENT_CATALOG[d].name_kn : DEPARTMENT_CATALOG[d].name_en}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+
+              {mode === 'escalate' && (
+                <Field label={t('dept.detail.escalateTarget')} required hint={t('dept.detail.escalateHint')}>
+                  <select
+                    name="target_tier"
+                    className="input"
+                    value={targetTier}
+                    onChange={(e) => setTargetTier(Number(e.target.value) as AuthorityTier)}
+                  >
+                    {([2, 3] as const)
+                      .filter((tier) => tier > data.authority_tier)
+                      .map((tier) => (
+                        <option key={tier} value={tier}>
+                          {getTierLabel(tier, lang)}
+                        </option>
+                      ))}
+                  </select>
+                </Field>
+              )}
+
+              {mode !== 'reject' && mode !== 'escalate' && (
                 <Field
                   label={t('dept.detail.assign')}
                   required={mode === 'start'}
@@ -676,9 +801,13 @@ export function ReportDetailSheet({
               <Field
                 label={t('dept.detail.remark')}
                 required={mode === 'progress' || mode === 'reject'}
-                optionalLabel={mode === 'start' || mode === 'resolve' ? t('common.optional') : undefined}
+                optionalLabel={
+                  mode === 'start' || mode === 'resolve' || mode === 'handoff' || mode === 'escalate'
+                    ? t('common.optional')
+                    : undefined
+                }
                 hint={
-                  mode === 'start' || mode === 'resolve'
+                  mode === 'start' || mode === 'resolve' || mode === 'handoff' || mode === 'escalate'
                     ? t('dept.detail.remarkOptionalHint')
                     : `${t('dept.detail.remarkHint')} ${remark.length}/${LIMITS.remark}`
                 }
@@ -698,7 +827,7 @@ export function ReportDetailSheet({
               </Field>
 
               {/* Optional FTK Water Check section */}
-              {(mode === 'resolve' || mode === 'progress') && (
+              {(mode === 'resolve' || mode === 'progress' || mode === 'handoff') && (
                 <div className="rounded-md border border-line bg-canvas p-3.5">
                   <button
                     type="button"
@@ -796,9 +925,13 @@ export function ReportDetailSheet({
                     ? t('dept.detail.start')
                     : mode === 'progress'
                       ? t('dept.detail.saveProgress')
-                      : mode === 'resolve'
-                        ? t('dept.detail.resolve')
-                        : t('dept.detail.saveReject')}
+                      : mode === 'handoff'
+                        ? t('dept.detail.handoffSubmit')
+                        : mode === 'escalate'
+                          ? t('dept.detail.escalateSubmit')
+                          : mode === 'resolve'
+                            ? t('dept.detail.resolve')
+                            : t('dept.detail.saveReject')}
               </button>
             </form>
           ) : data.status === 'resolved' ? (
@@ -816,13 +949,41 @@ export function ReportDetailSheet({
               {data.timeline.map((item, idx) => (
                 <li key={`${item.event}-${item.created_at}-${idx}`} className="text-sm">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-semibold">{t(`dept.event.${item.event}` as TKey)}</span>
+                    <span className="font-semibold">
+                      {item.event === 'handoff' && item.department && item.to_department
+                        ? t('track.log.handoff', {
+                            from: lang === 'kn' ? DEPARTMENT_CATALOG[item.department].short_kn : DEPARTMENT_CATALOG[item.department].short_en,
+                            to: lang === 'kn' ? DEPARTMENT_CATALOG[item.to_department].short_kn : DEPARTMENT_CATALOG[item.to_department].short_en,
+                          })
+                        : item.event === 'escalated' && item.tier
+                          ? t('track.log.escalated', { tier: getTierLabel(item.tier, lang) })
+                          : t(`dept.event.${item.event}` as TKey)}
+                    </span>
                     <span className="text-xs text-ink-faint">{formatDate(item.created_at, true)}</span>
                   </div>
-                  <p className="text-xs text-ink-faint">
-                    {item.actor === 'officer'
-                      ? item.actor_name ?? t('dept.detail.officer')
-                      : t('dept.detail.citizen')}
+                  <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-faint">
+                    <span>
+                      {item.actor === 'officer'
+                        ? item.actor_name ?? t('dept.detail.officer')
+                        : t('dept.detail.citizen')}
+                    </span>
+                    {item.department && (
+                      <span className="inline-flex items-center gap-1 rounded bg-canvas px-1.5 py-0.5 text-[11px] font-medium text-ink-soft">
+                        {lang === 'kn' ? DEPARTMENT_CATALOG[item.department].short_kn : DEPARTMENT_CATALOG[item.department].short_en}
+                        {item.to_department && (
+                          <>
+                            <ArrowRight aria-hidden="true" className="size-3" />
+                            {lang === 'kn' ? DEPARTMENT_CATALOG[item.to_department].short_kn : DEPARTMENT_CATALOG[item.to_department].short_en}
+                          </>
+                        )}
+                      </span>
+                    )}
+                    {item.tier && (
+                      <span className="inline-flex items-center gap-1 rounded bg-canvas px-1.5 py-0.5 text-[11px] font-medium text-ink-soft">
+                        <ShieldAlert aria-hidden="true" className="size-3" />
+                        T{item.tier}
+                      </span>
+                    )}
                   </p>
                   {item.note && (
                     <p className="mt-1 rounded-md bg-canvas px-3 py-2 text-sm break-words">{item.note}</p>

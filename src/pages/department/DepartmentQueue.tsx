@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   Download,
   HardHat,
-  Printer,
   RotateCcw,
   Search,
   UserCheck,
@@ -12,6 +11,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CATEGORIES, type Category, type Status } from '../../../shared/types';
+import { DEPARTMENT_CATALOG, DEPARTMENTS, type DepartmentId } from '../../../shared/departments';
 import {
   ALL_ULBS,
   formatLocationLabel,
@@ -21,11 +21,13 @@ import {
 } from '../../../shared/vijayapura';
 import {
   CategoryIcon,
+  DepartmentBadge,
   Notice,
   PriorityBadge,
   SlaBadge,
   Spinner,
   StatusBadge,
+  TierBadge,
 } from '../../components/ui';
 import { useI18n, type TKey } from '../../i18n';
 import { api, type AdminUpdateAction } from '../../lib/api';
@@ -42,7 +44,7 @@ const PAGE_SIZE = 25;
 
 export default function DepartmentQueue() {
   const { t, lang, category, formatDate, formatNumber } = useI18n();
-  const { linemen, reloadLinemen, onUnauthenticated } = useDepartmentContext();
+  const { officer, linemen, reloadLinemen, onUnauthenticated } = useDepartmentContext();
   const [searchParams, setSearchParams] = useSearchParams();
   usePageTitle(t('dept.title'));
 
@@ -54,6 +56,10 @@ export default function DepartmentQueue() {
   const catParam = searchParams.get('category') ?? '';
   const categoryFilter: Category | '' = (CATEGORIES as readonly string[]).includes(catParam)
     ? (catParam as Category)
+    : '';
+  const deptParam = searchParams.get('department') ?? '';
+  const deptFilter: DepartmentId | '' = (DEPARTMENTS as readonly string[]).includes(deptParam)
+    ? (deptParam as DepartmentId)
     : '';
   const assigneeFilter = searchParams.get('assignee') ?? '';
   const locationFilter = searchParams.get('location') ?? '';
@@ -122,6 +128,7 @@ export default function DepartmentQueue() {
     if (ulbFilter) p.set('ulb', ulbFilter);
     if (areaFilter !== 'all') p.set('area_type', areaFilter);
     if (categoryFilter) p.set('category', categoryFilter);
+    if (deptFilter) p.set('department', deptFilter);
     if (assigneeFilter) p.set('assignee', assigneeFilter);
     if (locationFilter) p.set('location', locationFilter);
     return p;
@@ -134,6 +141,7 @@ export default function DepartmentQueue() {
     ulbFilter,
     areaFilter,
     categoryFilter,
+    deptFilter,
     assigneeFilter,
     locationFilter,
   ]);
@@ -226,6 +234,7 @@ export default function DepartmentQueue() {
       ulbFilter ||
       areaFilter !== 'all' ||
       categoryFilter ||
+      deptFilter ||
       assigneeFilter ||
       locationFilter ||
       statusFilter !== 'all' ||
@@ -259,10 +268,6 @@ export default function DepartmentQueue() {
             <Download aria-hidden="true" className="size-4" />
             {t('dept.actions.exportCsv')}
           </a>
-          <button type="button" onClick={() => window.print()} className="btn btn-secondary btn-sm">
-            <Printer aria-hidden="true" className="size-4" />
-            {t('dept.actions.print')}
-          </button>
         </div>
       </div>
 
@@ -419,6 +424,22 @@ export default function DepartmentQueue() {
               </select>
             )}
 
+            {!officer.department && (
+              <select
+                aria-label={t('dept.filter.department')}
+                className="input min-h-9 w-auto min-w-44 text-xs"
+                value={deptFilter}
+                onChange={(e) => updateParams({ department: e.target.value || null })}
+              >
+                <option value="">{t('dept.filter.allDepts')}</option>
+                {DEPARTMENTS.map((d) => (
+                  <option key={d} value={d}>
+                    {lang === 'kn' ? DEPARTMENT_CATALOG[d].short_kn : DEPARTMENT_CATALOG[d].short_en}
+                  </option>
+                ))}
+              </select>
+            )}
+
             <select
               aria-label={t('dept.filter.sort')}
               className="input min-h-9 w-auto min-w-40 text-xs"
@@ -520,13 +541,15 @@ export default function DepartmentQueue() {
                       </button>
                     </th>
                     <td className="px-4 py-3.5">
-                      <div className="flex flex-col gap-1">
+                      <div className="flex flex-col items-start gap-1">
                         <span className="flex items-center gap-1.5 font-medium text-ink">
                           <CategoryIcon category={r.category} className="size-4 shrink-0 text-brand-700" />
                           <span>{category(r.category)}</span>
                         </span>
-                        <div>
+                        <div className="flex flex-wrap items-center gap-1">
                           <PriorityBadge priority={r.priority} />
+                          <DepartmentBadge department={r.current_dept} compact />
+                          <TierBadge tier={r.authority_tier} />
                         </div>
                       </div>
                     </td>

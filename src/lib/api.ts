@@ -1,3 +1,4 @@
+import type { AuthorityTier, DepartmentId } from '../../shared/departments';
 import type {
   AdminOverviewStats,
   AdminReportDetail,
@@ -24,11 +25,13 @@ export class ApiClientError extends Error {
   }
 }
 
-export type AdminUpdateAction = 'start' | 'progress' | 'resolve' | 'reject';
+export type AdminUpdateAction = 'start' | 'progress' | 'handoff' | 'escalate' | 'resolve' | 'reject';
 
 export interface AdminUpdatePayload {
   action: AdminUpdateAction;
   assignee_id?: string;
+  target_dept?: DepartmentId;
+  target_tier?: AuthorityTier;
   remark: string;
   ftk_ph?: number;
   ftk_chlorine_ppm?: number;
@@ -80,8 +83,13 @@ export const api = {
       request<{ officer: Officer }>('/admin/login', json('POST', { email, password })),
     logout: () => request<{ ok: true }>('/admin/logout', { method: 'POST' }),
     me: () => request<{ officer: Officer }>('/admin/me'),
-    overview: (taluk?: string) =>
-      request<AdminOverviewStats>(taluk ? `/admin/overview?taluk=${encodeURIComponent(taluk)}` : '/admin/overview'),
+    overview: (taluk?: string, department?: string) => {
+      const p = new URLSearchParams();
+      if (taluk) p.set('taluk', taluk);
+      if (department) p.set('department', department);
+      const q = p.toString();
+      return request<AdminOverviewStats>(q ? `/admin/overview?${q}` : '/admin/overview');
+    },
     reports: (params: URLSearchParams) => request<AdminReportList>(`/admin/reports?${params.toString()}`),
     exportUrl: (params: URLSearchParams) => `/api/admin/reports/export.csv?${params.toString()}`,
     report: (ticket: string) => request<AdminReportDetail>(`/admin/reports/${encodeURIComponent(ticket)}`),
@@ -91,7 +99,7 @@ export const api = {
         body instanceof FormData ? { method: 'PATCH', body } : json('PATCH', body),
       ),
     linemen: (includeAll = false) => request<Lineman[]>(includeAll ? '/admin/linemen?all=1' : '/admin/linemen'),
-    createLineman: (body: { name: string; phone: string; taluk_id: string; ulb_id?: string | null }) =>
+    createLineman: (body: { name: string; phone: string; taluk_id: string; ulb_id?: string | null; department?: DepartmentId | null }) =>
       request<Lineman>('/admin/linemen', json('POST', body)),
     patchLineman: (id: string, body: { name?: string; phone?: string; active?: boolean }) =>
       request<Lineman>(`/admin/linemen/${encodeURIComponent(id)}`, json('PATCH', body)),

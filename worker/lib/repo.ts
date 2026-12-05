@@ -1,5 +1,11 @@
 import type { Context } from 'hono';
 import {
+  DEPARTMENTS,
+  resolveDepartmentRouting,
+  type AuthorityTier,
+  type DepartmentId,
+} from '../../shared/departments';
+import {
   CATEGORIES,
   CONTAMINATION_CATEGORIES,
   STATUSES,
@@ -48,6 +54,11 @@ export interface CreateReportInput {
   reporter_name: string | null;
   phone_hash: string;
   phone_masked: string;
+  primary_dept: DepartmentId;
+  current_dept: DepartmentId;
+  next_dept: DepartmentId | null;
+  dept_pipeline: DepartmentId[];
+  authority_tier: AuthorityTier;
 }
 
 export interface ListReportsParams {
@@ -57,6 +68,7 @@ export interface ListReportsParams {
   location?: string;
   area_type: 'all' | 'urban' | 'rural';
   category: 'all' | Category;
+  department: 'all' | DepartmentId;
   assignee?: string;
   status: 'all' | 'open' | 'overdue' | Status;
   sort: 'urgent' | 'newest' | 'oldest';
@@ -67,8 +79,10 @@ export interface ListReportsParams {
 export interface UpdateReportParams {
   ticket: string;
   officer_name: string;
-  action: 'start' | 'progress' | 'resolve' | 'reject';
+  action: 'start' | 'progress' | 'handoff' | 'escalate' | 'resolve' | 'reject';
   assignee_id?: string;
+  target_dept?: DepartmentId;
+  target_tier?: AuthorityTier;
   remark: string;
   resolution_photo_key?: string | null;
   ftk_ph?: number;
@@ -80,6 +94,7 @@ export interface UpdateReportParams {
 export interface JurisdictionScope {
   taluk_id: string | null;
   ulb_id: string | null;
+  department?: DepartmentId | null;
 }
 
 export interface Repo {
@@ -94,7 +109,13 @@ export interface Repo {
   getActiveOfficer(id: string): Promise<OfficerRow | null>;
   getOverview(scope: JurisdictionScope, threshold: number, days: number): Promise<AdminOverviewStats>;
   listLinemen(scope: JurisdictionScope, includeInactive: boolean): Promise<Lineman[]>;
-  createLineman(input: { name: string; phone: string; taluk_id: string; ulb_id: string | null }): Promise<Lineman>;
+  createLineman(input: {
+    name: string;
+    phone: string;
+    taluk_id: string;
+    ulb_id: string | null;
+    department: DepartmentId | null;
+  }): Promise<Lineman>;
   patchLineman(id: string, scope: JurisdictionScope, patch: { name?: string; phone?: string; active?: boolean }): Promise<Lineman>;
   deleteLineman(id: string, scope: JurisdictionScope): Promise<void>;
   listAdminReports(params: ListReportsParams): Promise<AdminReportList>;
@@ -118,7 +139,7 @@ const MAX_FAILED_LOGINS = 5;
 const LOCK_MINUTES = 15;
 
 const SUMMARY_COLUMNS =
-  'ticket_id,location_key,taluk_id,area_type,ulb_id,ward_no,village_name,category,priority,sla_due_at,status,description,landmark,lat,lng,gps_exact,photo_keys,resolution_photo_key,assigned_to,officer_remark,created_at,updated_at';
+  'ticket_id,location_key,taluk_id,area_type,ulb_id,ward_no,village_name,category,priority,sla_due_at,status,description,landmark,lat,lng,gps_exact,photo_keys,resolution_photo_key,assigned_to,officer_remark,primary_dept,current_dept,next_dept,dept_pipeline,authority_tier,escalated_at,handoff_note,created_at,updated_at';
 
 interface RawReportRow {
   id?: string;
@@ -148,9 +169,40 @@ interface RawReportRow {
   ftk_lab_sample_id?: string | null;
   assigned_to: string | null;
   officer_remark: string | null;
+  primary_dept?: DepartmentId;
+  current_dept?: DepartmentId;
+  next_dept?: DepartmentId | null;
+  dept_pipeline?: DepartmentId[];
+  authority_tier?: AuthorityTier;
+  escalated_at?: string | null;
+  handoff_note?: string | null;
   created_at: string;
   updated_at: string;
   resolved_at?: string | null;
+}
+
+export function resolveReportDeptFields(
+  row: Pick<
+    RawReportRow,
+    'area_type' | 'category' | 'primary_dept' | 'current_dept' | 'next_dept' | 'dept_pipeline' | 'authority_tier' | 'escalated_at' | 'handoff_note'
+  >,
+) {
+  const fallback = resolveDepartmentRouting(row.area_type, row.category);
+  const dept_pipeline =
+    Array.isArray(row.dept_pipeline) && row.dept_pipeline.length > 0 ? row.dept_pipeline : fallback.dept_pipeline;
+  const primary_dept = row.primary_dept ?? fallback.primary_dept;
+  const current_dept = row.current_dept ?? fallback.current_dept;
+  const next_dept = row.next_dept !== undefined ? row.next_dept : fallback.next_dept;
+  const authority_tier = row.authority_tier ?? fallback.authority_tier;
+  return {
+    primary_dept,
+    current_dept,
+    next_dept,
+    dept_pipeline,
+    authority_tier,
+    escalated_at: row.escalated_at ?? null,
+    handoff_note: row.handoff_note ?? null,
+  };
 }
 
 export function isReportOverdue(status: Status, slaDueAt: string, nowMs = Date.now()): boolean {
@@ -192,6 +244,7 @@ export function sortReports<T extends { status: Status; priority: Priority; sla_
 }
 
 function toSummary(row: RawReportRow, linemanNameMap: Map<string, string>): AdminReportSummary {
+  const dept = resolveReportDeptFields(row);
   return {
     ticket_id: row.ticket_id,
     location_key: row.location_key,
@@ -215,6 +268,7 @@ function toSummary(row: RawReportRow, linemanNameMap: Map<string, string>): Admi
     assigned_to: row.assigned_to,
     assigned_name: row.assigned_to ? (linemanNameMap.get(row.assigned_to) ?? null) : null,
     officer_remark: row.officer_remark,
+    ...dept,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -259,6 +313,11 @@ function createSupabaseRepo(env: Env): Repo {
         p_reporter_name: input.reporter_name,
         p_phone_hash: input.phone_hash,
         p_phone_masked: input.phone_masked,
+        p_primary_dept: input.primary_dept,
+        p_current_dept: input.current_dept,
+        p_next_dept: input.next_dept,
+        p_dept_pipeline: input.dept_pipeline,
+        p_authority_tier: input.authority_tier,
       });
       if (!error) return 'ok';
       if (error.code === '23505') return 'collision';
@@ -276,7 +335,7 @@ function createSupabaseRepo(env: Env): Repo {
       const { data: report, error } = await db
         .from('reports')
         .select(
-          'id,ticket_id,location_key,taluk_id,area_type,ulb_id,ward_no,village_name,category,priority,sla_due_at,status,description,landmark,reporter_name,phone_masked,photo_keys,resolution_photo_key,ftk_ph,ftk_chlorine_ppm,ftk_turbidity,ftk_lab_sample_id,assigned_to,officer_remark,created_at,updated_at',
+          'id,ticket_id,location_key,taluk_id,area_type,ulb_id,ward_no,village_name,category,priority,sla_due_at,status,description,landmark,reporter_name,phone_masked,photo_keys,resolution_photo_key,ftk_ph,ftk_chlorine_ppm,ftk_turbidity,ftk_lab_sample_id,assigned_to,officer_remark,primary_dept,current_dept,next_dept,dept_pipeline,authority_tier,escalated_at,handoff_note,created_at,updated_at',
         )
         .eq('ticket_id', ticket)
         .maybeSingle();
@@ -286,7 +345,7 @@ function createSupabaseRepo(env: Env): Repo {
       const [logsRes, linemanRes] = await Promise.all([
         db
           .from('report_logs')
-          .select('event,actor,note,created_at')
+          .select('event,actor,note,department,to_department,tier,created_at')
           .eq('report_id', report.id)
           .order('created_at', { ascending: true })
           .order('id', { ascending: true }),
@@ -298,6 +357,7 @@ function createSupabaseRepo(env: Env): Repo {
 
       const r = report as unknown as RawReportRow;
       const lm = linemanRes.data as { name: string; phone: string } | null;
+      const dept = resolveReportDeptFields(r);
 
       return {
         ticket_id: r.ticket_id,
@@ -323,6 +383,7 @@ function createSupabaseRepo(env: Env): Repo {
         assigned_lineman_name: lm?.name ?? null,
         assigned_lineman_phone: lm?.phone ?? null,
         officer_remark: r.officer_remark,
+        ...dept,
         created_at: r.created_at,
         updated_at: r.updated_at,
         timeline: (logsRes.data ?? []) as TimelineEntry[],
@@ -352,7 +413,9 @@ function createSupabaseRepo(env: Env): Repo {
     async findTicketsByPhone(phoneHash, talukId) {
       let q = db
         .from('reports')
-        .select('ticket_id,location_key,taluk_id,area_type,ulb_id,ward_no,village_name,category,status,priority,created_at')
+        .select(
+          'ticket_id,location_key,taluk_id,area_type,ulb_id,ward_no,village_name,category,status,priority,current_dept,authority_tier,created_at',
+        )
         .eq('phone_hash', phoneHash);
       if (talukId) q = q.eq('taluk_id', talukId);
       const { data, error } = await q.order('created_at', { ascending: false }).limit(20);
@@ -377,7 +440,7 @@ function createSupabaseRepo(env: Env): Repo {
     async authenticateOfficer(email, password) {
       const { data: officer } = await db
         .from('officers')
-        .select('id,auth_user_id,email,full_name,designation,role,taluk_id,ulb_id,active,failed_attempts,locked_until')
+        .select('id,auth_user_id,email,full_name,designation,role,department,taluk_id,ulb_id,active,failed_attempts,locked_until')
         .eq('email', email)
         .maybeSingle();
 
@@ -424,6 +487,7 @@ function createSupabaseRepo(env: Env): Repo {
         full_name: officer.full_name,
         designation: officer.designation,
         role: officer.role as OfficerRole,
+        department: (officer.department as DepartmentId | null) ?? null,
         taluk_id: officer.taluk_id,
         ulb_id: officer.ulb_id,
         active: officer.active,
@@ -433,19 +497,25 @@ function createSupabaseRepo(env: Env): Repo {
     async getActiveOfficer(id) {
       const { data } = await db
         .from('officers')
-        .select('id,email,full_name,designation,role,taluk_id,ulb_id,active')
+        .select('id,email,full_name,designation,role,department,taluk_id,ulb_id,active')
         .eq('id', id)
         .maybeSingle();
       if (!data || !data.active) return null;
-      return data as OfficerRow;
+      return {
+        ...(data as Omit<OfficerRow, 'department'>),
+        department: ((data as { department?: DepartmentId | null }).department ?? null),
+      };
     },
 
     async getOverview(scope, threshold, days) {
       let repQuery = db
         .from('reports')
-        .select('location_key,taluk_id,area_type,ulb_id,ward_no,village_name,category,priority,sla_due_at,status,created_at,resolved_at');
+        .select(
+          'location_key,taluk_id,area_type,ulb_id,ward_no,village_name,category,priority,sla_due_at,status,primary_dept,current_dept,next_dept,dept_pipeline,authority_tier,created_at,resolved_at',
+        );
       if (scope.taluk_id) repQuery = repQuery.eq('taluk_id', scope.taluk_id);
       if (scope.ulb_id) repQuery = repQuery.eq('ulb_id', scope.ulb_id);
+      if (scope.department) repQuery = repQuery.eq('current_dept', scope.department);
 
       let lmQuery = db.from('linemen').select('taluk_id,active').eq('active', true);
       if (scope.taluk_id) lmQuery = lmQuery.eq('taluk_id', scope.taluk_id);
@@ -469,7 +539,7 @@ function createSupabaseRepo(env: Env): Repo {
     },
 
     async listLinemen(scope, includeInactive) {
-      let q = db.from('linemen').select('id,name,phone,taluk_id,ulb_id,active').order('name');
+      let q = db.from('linemen').select('id,name,phone,taluk_id,ulb_id,department,active').order('name');
       if (scope.taluk_id) q = q.eq('taluk_id', scope.taluk_id);
       if (!includeInactive) q = q.eq('active', true);
 
@@ -487,6 +557,7 @@ function createSupabaseRepo(env: Env): Repo {
 
       return ((lmRes.data ?? []) as Omit<Lineman, 'open_count'>[]).map((l) => ({
         ...l,
+        department: l.department ?? null,
         open_count: loadById.get(l.id) ?? 0,
       }));
     },
@@ -494,11 +565,18 @@ function createSupabaseRepo(env: Env): Repo {
     async createLineman(input) {
       const { data, error } = await db
         .from('linemen')
-        .insert({ name: input.name, phone: input.phone, taluk_id: input.taluk_id, ulb_id: input.ulb_id, active: true })
-        .select('id,name,phone,taluk_id,ulb_id,active')
+        .insert({
+          name: input.name,
+          phone: input.phone,
+          taluk_id: input.taluk_id,
+          ulb_id: input.ulb_id,
+          department: input.department,
+          active: true,
+        })
+        .select('id,name,phone,taluk_id,ulb_id,department,active')
         .single();
       if (error) throw error;
-      return { ...(data as Omit<Lineman, 'open_count'>), open_count: 0 };
+      return { ...(data as Omit<Lineman, 'open_count'>), department: (data as Lineman).department ?? null, open_count: 0 };
     },
 
     async patchLineman(id, scope, patch) {
@@ -546,6 +624,7 @@ function createSupabaseRepo(env: Env): Repo {
       if (params.location) query = query.eq('location_key', params.location);
       if (params.area_type !== 'all') query = query.eq('area_type', params.area_type);
       if (params.category !== 'all') query = query.eq('category', params.category);
+      if (params.department !== 'all') query = query.eq('current_dept', params.department);
       if (params.assignee) query = query.eq('assigned_to', params.assignee);
 
       const [res, lmMap] = await Promise.all([query, linemanNameMap()]);
@@ -566,7 +645,7 @@ function createSupabaseRepo(env: Env): Repo {
       const [logsRes, lmMap] = await Promise.all([
         db
           .from('report_logs')
-          .select('event,actor,actor_name,note,created_at')
+          .select('event,actor,actor_name,note,department,to_department,tier,created_at')
           .eq('report_id', report.id)
           .order('created_at', { ascending: true })
           .order('id', { ascending: true }),
@@ -597,6 +676,8 @@ function createSupabaseRepo(env: Env): Repo {
         p_ftk_chlorine_ppm: params.ftk_chlorine_ppm ?? null,
         p_ftk_turbidity: params.ftk_turbidity ?? null,
         p_ftk_lab_sample_id: params.ftk_lab_sample_id ?? null,
+        p_target_dept: params.target_dept ?? null,
+        p_target_tier: params.target_tier ?? null,
       });
       const token = rpcToken(error, [
         'NOT_FOUND',
@@ -725,6 +806,11 @@ export function computeOverviewStats(
     | 'priority'
     | 'sla_due_at'
     | 'status'
+    | 'primary_dept'
+    | 'current_dept'
+    | 'next_dept'
+    | 'dept_pipeline'
+    | 'authority_tier'
     | 'created_at'
     | 'resolved_at'
   >[],
@@ -819,6 +905,25 @@ export function computeOverviewStats(
     };
   });
 
+  const by_department = DEPARTMENTS.map((dept) => {
+    const deptOpen = reports.filter((r) => {
+      const isOpen = r.status === 'reported' || r.status === 'in_progress';
+      if (!isOpen) return false;
+      return resolveReportDeptFields(r).current_dept === dept;
+    });
+    const handoffs_waiting = reports.filter((r) => {
+      const isOpen = r.status === 'reported' || r.status === 'in_progress';
+      if (!isOpen) return false;
+      return resolveReportDeptFields(r).next_dept === dept;
+    }).length;
+    return {
+      department: dept,
+      open: deptOpen.length,
+      overdue: deptOpen.filter((r) => isReportOverdue(r.status, r.sla_due_at, now)).length,
+      handoffs_waiting,
+    };
+  });
+
   return {
     open_total,
     overdue_total,
@@ -829,6 +934,7 @@ export function computeOverviewStats(
     by_status,
     by_category,
     by_taluk,
+    by_department,
     alerts,
     active_advisories: activeAdvisories,
   };

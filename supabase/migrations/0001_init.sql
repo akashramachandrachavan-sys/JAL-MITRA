@@ -38,6 +38,7 @@ create table public.linemen (
   phone     text not null check (phone ~ '^[+0-9-]{10,20}$'),
   taluk_id  text not null references public.taluks (id),
   ulb_id    text references public.ulbs (id),
+  department text check (department is null or department in ('ulb_water', 'rdwsd_gp', 'water_lab', 'ugd_sanitation')),
   active    boolean not null default true,
   created_at timestamptz not null default now()
 );
@@ -53,6 +54,7 @@ create table public.officers (
   designation      text not null default 'Officer' check (char_length(designation) <= 80),
   role             text not null default 'district_admin'
                      check (role in ('district_admin', 'taluk_officer', 'ulb_officer')),
+  department       text check (department is null or department in ('ulb_water', 'rdwsd_gp', 'water_lab', 'ugd_sanitation')),
   taluk_id         text references public.taluks (id),
   ulb_id           text references public.ulbs (id),
   active           boolean not null default true,
@@ -100,6 +102,15 @@ create table public.reports (
                           check (status in ('reported', 'in_progress', 'resolved', 'confirmed', 'rejected')),
   assigned_to           uuid references public.linemen (id),
   officer_remark        text check (officer_remark is null or char_length(officer_remark) <= 500),
+  primary_dept          text not null default 'ulb_water'
+                          check (primary_dept in ('ulb_water', 'rdwsd_gp', 'water_lab', 'ugd_sanitation')),
+  current_dept          text not null default 'ulb_water'
+                          check (current_dept in ('ulb_water', 'rdwsd_gp', 'water_lab', 'ugd_sanitation')),
+  next_dept             text check (next_dept is null or next_dept in ('ulb_water', 'rdwsd_gp', 'water_lab', 'ugd_sanitation')),
+  dept_pipeline         text[] not null default '{ulb_water}',
+  authority_tier        smallint not null default 1 check (authority_tier between 1 and 3),
+  escalated_at          timestamptz,
+  handoff_note          text check (handoff_note is null or char_length(handoff_note) <= 500),
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now(),
   resolved_at           timestamptz,
@@ -119,12 +130,15 @@ create index reports_phone_created_idx    on public.reports (phone_hash, created
 create table public.report_logs (
   id          bigint generated always as identity primary key,
   report_id   uuid not null references public.reports (id) on delete cascade,
-  event       text not null check (event in (
-                'created', 'in_progress', 'progress_note', 'resolved', 'confirmed', 'reopened', 'rejected')),
-  actor       text not null check (actor in ('citizen', 'officer')),
-  actor_name  text check (actor_name is null or char_length(actor_name) <= 80),
-  note        text check (note is null or char_length(note) <= 500),
-  created_at  timestamptz not null default now()
+  event         text not null check (event in (
+                  'created', 'in_progress', 'progress_note', 'handoff', 'escalated', 'resolved', 'confirmed', 'reopened', 'rejected')),
+  actor         text not null check (actor in ('citizen', 'officer')),
+  actor_name    text check (actor_name is null or char_length(actor_name) <= 80),
+  note          text check (note is null or char_length(note) <= 500),
+  department    text check (department is null or department in ('ulb_water', 'rdwsd_gp', 'water_lab', 'ugd_sanitation')),
+  to_department text check (to_department is null or to_department in ('ulb_water', 'rdwsd_gp', 'water_lab', 'ugd_sanitation')),
+  tier          smallint check (tier is null or tier between 1 and 3),
+  created_at    timestamptz not null default now()
 );
 
 create index report_logs_report_idx on public.report_logs (report_id, created_at);
@@ -182,9 +196,14 @@ create or replace function public.jm_create_report(
   p_lng           double precision,
   p_gps_exact     boolean,
   p_photo_keys    text[],
-  p_reporter_name text,
-  p_phone_hash    text,
-  p_phone_masked  text default null
+  p_reporter_name   text,
+  p_phone_hash      text,
+  p_phone_masked    text default null,
+  p_primary_dept    text default 'ulb_water',
+  p_current_dept    text default 'ulb_water',
+  p_next_dept       text default null,
+  p_dept_pipeline   text[] default '{ulb_water}',
+  p_authority_tier  smallint default 1
 ) returns text
 language plpgsql
 security invoker
@@ -219,16 +238,21 @@ begin
 
   insert into reports (
     ticket_id, location_key, taluk_id, area_type, ulb_id, ward_no, village_name,
-    category, priority, sla_due_at, description, landmark, lat, lng, gps_exact, photo_keys, reporter_name, phone_hash, phone_masked
+    category, priority, sla_due_at, description, landmark, lat, lng, gps_exact, photo_keys,
+    reporter_name, phone_hash, phone_masked,
+    primary_dept, current_dept, next_dept, dept_pipeline, authority_tier
   )
   values (
     p_ticket, p_location_key, p_taluk_id, p_area_type, p_ulb_id, p_ward_no, p_village_name,
     p_category, p_priority, now() + make_interval(hours => p_sla_hours),
-    p_description, p_landmark, p_lat, p_lng, p_gps_exact, coalesce(p_photo_keys, '{}'), p_reporter_name, p_phone_hash, p_phone_masked
+    p_description, p_landmark, p_lat, p_lng, p_gps_exact, coalesce(p_photo_keys, '{}'),
+    p_reporter_name, p_phone_hash, p_phone_masked,
+    p_primary_dept, p_current_dept, p_next_dept, coalesce(p_dept_pipeline, array[p_current_dept]), p_authority_tier
   )
   returning id into v_id;
 
-  insert into report_logs (report_id, event, actor) values (v_id, 'created', 'citizen');
+  insert into report_logs (report_id, event, actor, department, tier)
+  values (v_id, 'created', 'citizen', p_current_dept, p_authority_tier);
   return p_ticket;
 end;
 $$;
@@ -248,7 +272,9 @@ create or replace function public.jm_update_report(
   p_ftk_ph                numeric,
   p_ftk_chlorine_ppm      numeric,
   p_ftk_turbidity         text,
-  p_ftk_lab_sample_id     text
+  p_ftk_lab_sample_id     text,
+  p_target_dept           text default null,
+  p_target_tier           smallint default null
 ) returns void
 language plpgsql
 security invoker
@@ -259,11 +285,14 @@ declare
   v_remark text := nullif(btrim(p_remark), '');
   v_next_status text;
   v_log_event text;
+  v_next_dept_after text;
+  v_idx integer;
+  v_new_tier smallint := null;
 begin
   select * into r from reports where ticket_id = p_ticket for update;
   if not found then raise exception 'NOT_FOUND'; end if;
 
-  if v_remark is null or char_length(v_remark) < 5 then raise exception 'REMARK_REQUIRED'; end if;
+  if v_remark is null or char_length(v_remark) < 3 then raise exception 'REMARK_REQUIRED'; end if;
 
   if p_assignee is not null
      and not exists (select 1 from linemen where id = p_assignee and active) then
@@ -271,16 +300,34 @@ begin
   end if;
 
   if p_action = 'start' then
-    if r.status <> 'reported' then raise exception 'INVALID_TRANSITION'; end if;
+    if r.status not in ('reported', 'in_progress') then raise exception 'INVALID_TRANSITION'; end if;
     if coalesce(p_assignee, r.assigned_to) is null then raise exception 'ASSIGNEE_REQUIRED'; end if;
     v_next_status := 'in_progress';
-    v_log_event := 'in_progress';
+    v_log_event := case when r.status = 'reported' then 'in_progress' else 'progress_note' end;
   elsif p_action = 'progress' then
-    if r.status <> 'in_progress' then raise exception 'INVALID_TRANSITION'; end if;
+    if r.status not in ('reported', 'in_progress') then raise exception 'INVALID_TRANSITION'; end if;
     v_next_status := 'in_progress';
     v_log_event := 'progress_note';
+  elsif p_action = 'handoff' then
+    if r.status not in ('reported', 'in_progress') then raise exception 'INVALID_TRANSITION'; end if;
+    if p_target_dept is null or p_target_dept not in ('ulb_water', 'rdwsd_gp', 'water_lab', 'ugd_sanitation') then
+      raise exception 'INVALID_TRANSITION';
+    end if;
+    v_next_status := 'in_progress';
+    v_log_event := 'handoff';
+    v_idx := array_position(r.dept_pipeline, p_target_dept);
+    if v_idx is not null and v_idx < array_length(r.dept_pipeline, 1) then
+      v_next_dept_after := r.dept_pipeline[v_idx + 1];
+    else
+      v_next_dept_after := null;
+    end if;
+  elsif p_action = 'escalate' then
+    if r.status not in ('reported', 'in_progress') then raise exception 'INVALID_TRANSITION'; end if;
+    v_new_tier := least(3, coalesce(p_target_tier, r.authority_tier + 1))::smallint;
+    v_next_status := r.status;
+    v_log_event := 'escalated';
   elsif p_action = 'resolve' then
-    if r.status <> 'in_progress' then raise exception 'INVALID_TRANSITION'; end if;
+    if r.status not in ('reported', 'in_progress') then raise exception 'INVALID_TRANSITION'; end if;
     v_next_status := 'resolved';
     v_log_event := 'resolved';
   elsif p_action = 'reject' then
@@ -295,6 +342,15 @@ begin
      set status               = v_next_status,
          assigned_to          = coalesce(p_assignee, assigned_to),
          officer_remark       = v_remark,
+         current_dept         = case when p_action = 'handoff' then p_target_dept else current_dept end,
+         next_dept            = case
+                                  when p_action = 'handoff' then v_next_dept_after
+                                  when v_next_status in ('resolved', 'rejected') then null
+                                  else next_dept
+                                end,
+         handoff_note         = case when p_action = 'handoff' then v_remark else handoff_note end,
+         authority_tier       = coalesce(v_new_tier, authority_tier),
+         escalated_at         = case when p_action = 'escalate' then now() else escalated_at end,
          resolution_photo_key = coalesce(p_resolution_photo_key, resolution_photo_key),
          ftk_ph               = coalesce(p_ftk_ph, ftk_ph),
          ftk_chlorine_ppm     = coalesce(p_ftk_chlorine_ppm, ftk_chlorine_ppm),
@@ -304,8 +360,17 @@ begin
          resolved_at          = case when v_next_status = 'resolved' then now() else resolved_at end
    where id = r.id;
 
-  insert into report_logs (report_id, event, actor, actor_name, note)
-  values (r.id, v_log_event, 'officer', left(p_officer_name, 80), v_remark);
+  insert into report_logs (report_id, event, actor, actor_name, note, department, to_department, tier)
+  values (
+    r.id,
+    v_log_event,
+    'officer',
+    left(p_officer_name, 80),
+    v_remark,
+    r.current_dept,
+    case when p_action = 'handoff' then p_target_dept else null end,
+    coalesce(v_new_tier, r.authority_tier)
+  );
 end;
 $$;
 
@@ -431,12 +496,12 @@ as $$
   );
 $$;
 
-revoke execute on function public.jm_create_report(text, text, text, text, text, smallint, text, text, text, integer, text, text, double precision, double precision, boolean, text, text) from public, anon, authenticated;
-revoke execute on function public.jm_update_report(text, text, text, uuid, text, text, numeric, numeric, text, text)                                                                          from public, anon, authenticated;
-revoke execute on function public.jm_citizen_respond(text, text, text, text)                                                                                                                 from public, anon, authenticated;
-revoke execute on function public.jm_public_status(integer, integer)                                                                                                                         from public, anon, authenticated;
+revoke execute on function public.jm_create_report(text, text, text, text, text, smallint, text, text, text, integer, text, text, double precision, double precision, boolean, text[], text, text, text, text, text, text, text[], smallint) from public, anon, authenticated;
+revoke execute on function public.jm_update_report(text, text, text, uuid, text, text, numeric, numeric, text, text, text, smallint)                                                                          from public, anon, authenticated;
+revoke execute on function public.jm_citizen_respond(text, text, text, text)                                                                                                                                    from public, anon, authenticated;
+revoke execute on function public.jm_public_status(integer, integer)                                                                                                                                            from public, anon, authenticated;
 
-grant execute on function public.jm_create_report(text, text, text, text, text, smallint, text, text, text, integer, text, text, double precision, double precision, boolean, text, text) to service_role;
-grant execute on function public.jm_update_report(text, text, text, uuid, text, text, numeric, numeric, text, text)                                                                          to service_role;
+grant execute on function public.jm_create_report(text, text, text, text, text, smallint, text, text, text, integer, text, text, double precision, double precision, boolean, text[], text, text, text, text, text, text, text[], smallint) to service_role;
+grant execute on function public.jm_update_report(text, text, text, uuid, text, text, numeric, numeric, text, text, text, smallint)                                                                          to service_role;
 grant execute on function public.jm_citizen_respond(text, text, text, text)                                                                                                                 to service_role;
 grant execute on function public.jm_public_status(integer, integer)                                                                                                                         to service_role;

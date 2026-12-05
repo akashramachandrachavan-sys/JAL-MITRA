@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { DepartmentId } from '../../shared/departments';
 import type { Officer } from '../../shared/types';
 import { api } from './api';
 
@@ -40,6 +41,13 @@ function readCachedOfficer(): Officer | null {
         full_name: parsed.full_name,
         designation: parsed.designation,
         role: parsed.role!,
+        department:
+          parsed.department === 'ulb_water' ||
+          parsed.department === 'rdwsd_gp' ||
+          parsed.department === 'water_lab' ||
+          parsed.department === 'ugd_sanitation'
+            ? (parsed.department as DepartmentId)
+            : null,
         taluk_id: typeof parsed.taluk_id === 'string' ? parsed.taluk_id : null,
         ulb_id: typeof parsed.ulb_id === 'string' ? parsed.ulb_id : null,
       };

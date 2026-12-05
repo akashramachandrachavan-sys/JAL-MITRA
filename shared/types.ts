@@ -1,4 +1,5 @@
 // Single source of truth shared by the Worker (validation) and the React app (UI).
+import type { AuthorityTier, DepartmentId } from './departments';
 import type { AreaType } from './vijayapura';
 
 export const CATEGORIES = [
@@ -39,7 +40,16 @@ export type Status = (typeof STATUSES)[number];
 /** Four happy-path citizen tracking stages (rejected is rendered as a closed exception state). */
 export const CITIZEN_STEPS = ['reported', 'in_progress', 'resolved', 'confirmed'] as const;
 
-export type LogEvent = 'created' | 'in_progress' | 'progress_note' | 'resolved' | 'confirmed' | 'reopened' | 'rejected';
+export type LogEvent =
+  | 'created'
+  | 'in_progress'
+  | 'progress_note'
+  | 'handoff'
+  | 'escalated'
+  | 'resolved'
+  | 'confirmed'
+  | 'reopened'
+  | 'rejected';
 
 export type OfficerRole = 'district_admin' | 'taluk_officer' | 'ulb_officer';
 
@@ -131,9 +141,22 @@ export interface TimelineEntry {
   actor: 'citizen' | 'officer';
   note: string | null;
   created_at: string;
+  department?: DepartmentId | null;
+  to_department?: DepartmentId | null;
+  tier?: AuthorityTier | null;
 }
 
-export interface TrackedReport extends ReportLocationFields {
+export interface ReportDepartmentState {
+  primary_dept: DepartmentId;
+  current_dept: DepartmentId;
+  next_dept: DepartmentId | null;
+  dept_pipeline: DepartmentId[];
+  authority_tier: AuthorityTier;
+  escalated_at: string | null;
+  handoff_note: string | null;
+}
+
+export interface TrackedReport extends ReportLocationFields, ReportDepartmentState {
   ticket_id: string;
   category: Category;
   priority: Priority;
@@ -161,6 +184,8 @@ export interface CitizenTicketSummary extends ReportLocationFields {
   category: Category;
   status: Status;
   priority: Priority;
+  current_dept?: DepartmentId;
+  authority_tier?: AuthorityTier;
   created_at: string;
 }
 
@@ -169,11 +194,12 @@ export interface Officer {
   full_name: string;
   designation: string;
   role: OfficerRole;
+  department: DepartmentId | null;
   taluk_id: string | null;
   ulb_id: string | null;
 }
 
-export interface AdminReportSummary extends ReportLocationFields {
+export interface AdminReportSummary extends ReportLocationFields, ReportDepartmentState {
   ticket_id: string;
   category: Category;
   priority: Priority;
@@ -224,6 +250,12 @@ export interface AdminOverviewStats {
     alerts: number;
     linemen: number;
   }[];
+  by_department: {
+    department: DepartmentId;
+    open: number;
+    overdue: number;
+    handoffs_waiting: number;
+  }[];
   alerts: HotspotAlert[];
   active_advisories: PublicAdvisory[];
 }
@@ -234,6 +266,7 @@ export interface Lineman {
   phone: string;
   taluk_id: string;
   ulb_id: string | null;
+  department: DepartmentId | null;
   active: boolean;
   open_count: number;
 }

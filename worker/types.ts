@@ -1,3 +1,4 @@
+import type { DepartmentId } from '../shared/departments';
 import type { OfficerRole } from '../shared/types';
 
 export interface OfficerRow {
@@ -6,6 +7,7 @@ export interface OfficerRow {
   full_name: string;
   designation: string;
   role: OfficerRole;
+  department: DepartmentId | null;
   taluk_id: string | null;
   ulb_id: string | null;
   active: boolean;

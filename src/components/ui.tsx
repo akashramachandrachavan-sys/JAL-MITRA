@@ -20,9 +20,11 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { DEPARTMENT_CATALOG, getTierLabel, type AuthorityTier, type DepartmentId } from '../../shared/departments';
 import type { AdvisorySeverity, Category, FtkReading, Priority, PublicAdvisory, Status } from '../../shared/types';
 import { getTaluk } from '../../shared/vijayapura';
 import { useI18n, type TKey } from '../i18n';
+import { DepartmentIcon } from './DepartmentIcons';
 
 export const CATEGORY_ICONS: Record<Category, LucideIcon> = {
   muddy_water: Droplets,
@@ -224,6 +226,54 @@ export function Notice({
         {children && <div className={title ? 'mt-1 text-ink-soft' : ''}>{children}</div>}
       </div>
     </div>
+  );
+}
+
+const DEPT_CLASSES: Record<DepartmentId, string> = {
+  ulb_water: 'border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8]',
+  rdwsd_gp: 'border-[#a7f3d0] bg-[#ecfdf5] text-[#047857]',
+  water_lab: 'border-[#fde68a] bg-[#fffbeb] text-[#b45309]',
+  ugd_sanitation: 'border-[#fecaca] bg-[#fef2f2] text-[#b91c1c]',
+};
+
+export function DepartmentBadge({
+  department,
+  compact = false,
+}: {
+  department: DepartmentId;
+  compact?: boolean;
+}) {
+  const { lang } = useI18n();
+  const info = DEPARTMENT_CATALOG[department];
+  const label = compact
+    ? lang === 'kn'
+      ? info.short_kn
+      : info.short_en
+    : lang === 'kn'
+      ? info.name_kn
+      : info.name_en;
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-semibold ${DEPT_CLASSES[department]}`}
+    >
+      <DepartmentIcon department={department} className="size-3.5 shrink-0" />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+export function TierBadge({ tier }: { tier: AuthorityTier }) {
+  const { lang } = useI18n();
+  const classes =
+    tier === 3
+      ? 'border-alert-200 bg-alert-50 text-alert-700'
+      : tier === 2
+        ? 'border-warn-200 bg-warn-50 text-warn-700'
+        : 'border-line bg-canvas text-ink-soft';
+  return (
+    <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap ${classes}`}>
+      {getTierLabel(tier, lang)}
+    </span>
   );
 }
 

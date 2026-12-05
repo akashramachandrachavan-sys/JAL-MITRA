@@ -1,4 +1,4 @@
-import { ArrowLeft, Building2, Eye, EyeOff, House, LoaderCircle, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, LoaderCircle, Lock, ShieldCheck } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { Brand, LanguageToggle } from '../../components/Brand';
@@ -88,47 +88,23 @@ export default function DepartmentLogin() {
           </Link>
           <div className="flex items-center gap-2">
             <LanguageToggle />
-            <div
-              role="group"
-              aria-label={t('nav.switchRole')}
-              className="hidden items-center rounded-md border border-line bg-canvas p-0.5 sm:inline-flex"
-            >
-              <Link
-                to="/"
-                className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-semibold text-ink-soft transition-colors hover:text-ink"
-              >
-                <House aria-hidden="true" className="size-3.5 text-brand-700" />
-                <span>{t('portal.resident')}</span>
-              </Link>
-              <span
-                aria-current="true"
-                className="rounded bg-surface px-2.5 py-1.5 text-xs font-semibold text-brand-700 shadow-2xs"
-              >
-                {t('portal.department')}
-              </span>
-            </div>
           </div>
         </div>
       </header>
 
-      <main id="main" className="page-shell flex flex-1 items-center py-10 sm:py-14">
-        <div className="grid w-full items-center gap-10 lg:grid-cols-[1.1fr_0.9fr] xl:gap-16">
+      <main id="main" className="page-shell flex-1 py-6 sm:py-8">
+        <div className="grid w-full items-start gap-8 lg:grid-cols-[1.1fr_0.9fr] xl:gap-14">
           {/* Left column: Light-blue department operations brief */}
-          <div className="card-tint p-7 sm:p-10">
+          <div className="card-tint p-7 sm:p-9">
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:text-brand-800"
+              className="inline-flex min-h-11 items-center gap-2 rounded-md border border-line bg-surface px-4 py-2 text-base font-semibold text-brand-700 shadow-2xs transition-colors hover:border-brand-600 hover:bg-brand-50 hover:text-brand-800"
             >
-              <ArrowLeft aria-hidden="true" className="size-4" />
-              {t('portal.resident')}
+              <ArrowLeft aria-hidden="true" className="size-4.5" />
+              <span>{t('portal.resident')}</span>
             </Link>
 
-            <div className="mt-6 inline-flex items-center gap-2 rounded-md border border-brand-100 bg-surface px-3 py-1 text-xs font-semibold text-brand-700">
-              <Building2 aria-hidden="true" className="size-3.5" />
-              {t('gateway.department.title')}
-            </div>
-
-            <h1 className="mt-4 text-2xl font-bold sm:text-3xl">{t('dept.login.title')}</h1>
+            <h1 className="mt-5 text-2xl font-bold sm:text-3xl">{t('dept.login.title')}</h1>
             <p className="mt-2 text-base text-ink-soft">{t('gateway.department.desc')}</p>
 
             <ul className="mt-6 space-y-3 border-t border-line pt-6 text-sm text-ink-soft">
@@ -162,6 +138,25 @@ export default function DepartmentLogin() {
                     <p className="font-mono font-semibold text-ink">bagewadi@jalmitra.local</p>
                     <p className="mt-0.5 text-ink-soft">{t('dept.login.devDistrict')}</p>
                   </button>
+                </div>
+                <p className="mt-3 font-semibold text-brand-700">{t('dept.login.devWings')}</p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {[
+                    { email: 'kuwsdb@jalmitra.local', label: 'KUWSDB / Municipal Water' },
+                    { email: 'rdwsd@jalmitra.local', label: 'RDWSD & GP (Rural)' },
+                    { email: 'lab@jalmitra.local', label: 'Water Quality Lab (JJM)' },
+                    { email: 'ugd@jalmitra.local', label: 'UGD & Sanitation Wing' },
+                  ].map((acct) => (
+                    <button
+                      key={acct.email}
+                      type="button"
+                      onClick={() => fillDevAccount(acct.email)}
+                      className="rounded-md border border-line bg-canvas p-2 text-left transition-colors hover:border-brand-600"
+                    >
+                      <p className="font-mono text-[11px] font-semibold text-ink">{acct.email}</p>
+                      <p className="mt-0.5 text-[11px] text-ink-soft">{acct.label}</p>
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
@@ -260,10 +255,6 @@ export default function DepartmentLogin() {
           </div>
         </div>
       </main>
-
-      <footer className="border-t border-line bg-canvas py-6">
-        <p className="page-shell text-xs text-ink-faint">{t('common.disclaimer')}</p>
-      </footer>
     </div>
   );
 }

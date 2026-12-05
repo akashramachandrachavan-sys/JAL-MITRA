@@ -2,6 +2,7 @@ import { RotateCcw } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { CATEGORIES, type Category, type Status } from '../../../shared/types';
+import { DEPARTMENT_CATALOG, DEPARTMENTS, type DepartmentId } from '../../../shared/departments';
 import { VIJAYAPURA_TALUKS } from '../../../shared/vijayapura';
 import { Notice, Spinner } from '../../components/ui';
 import { useI18n } from '../../i18n';
@@ -16,7 +17,7 @@ type MapStatus = Status | 'open' | 'overdue' | 'all';
 
 export default function DepartmentMapView() {
   const { t, lang, category, formatNumber } = useI18n();
-  const { linemen, reloadLinemen, onUnauthenticated } = useDepartmentContext();
+  const { officer, linemen, reloadLinemen, onUnauthenticated } = useDepartmentContext();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -26,6 +27,10 @@ export default function DepartmentMapView() {
   const catParam = searchParams.get('category') ?? '';
   const categoryFilter: Category | '' = (CATEGORIES as readonly string[]).includes(catParam)
     ? (catParam as Category)
+    : '';
+  const deptParam = searchParams.get('department') ?? '';
+  const deptFilter: DepartmentId | '' = (DEPARTMENTS as readonly string[]).includes(deptParam)
+    ? (deptParam as DepartmentId)
     : '';
   const statusParam = searchParams.get('status') ?? 'open';
   const statusFilter: MapStatus =
@@ -48,8 +53,9 @@ export default function DepartmentMapView() {
     p.set('page_size', '250');
     if (talukFilter) p.set('taluk', talukFilter);
     if (categoryFilter) p.set('category', categoryFilter);
+    if (deptFilter) p.set('department', deptFilter);
     return p.toString();
-  }, [statusFilter, talukFilter, categoryFilter]);
+  }, [statusFilter, talukFilter, categoryFilter, deptFilter]);
 
   const reports = useAsync(() => api.admin.reports(new URLSearchParams(queryKey)), [queryKey]);
 
@@ -119,6 +125,22 @@ export default function DepartmentMapView() {
             ))}
           </select>
 
+          {!officer.department && (
+            <select
+              aria-label={t('dept.filter.department')}
+              className="input min-h-10 w-auto min-w-44 text-sm"
+              value={deptFilter}
+              onChange={(e) => updateParam('department', e.target.value)}
+            >
+              <option value="">{t('dept.filter.allDepts')}</option>
+              {DEPARTMENTS.map((d) => (
+                <option key={d} value={d}>
+                  {lang === 'kn' ? DEPARTMENT_CATALOG[d].short_kn : DEPARTMENT_CATALOG[d].short_en}
+                </option>
+              ))}
+            </select>
+          )}
+
           <select
             aria-label={t('dept.filter.status')}
             className="input min-h-10 w-auto min-w-40 text-sm"
@@ -133,7 +155,7 @@ export default function DepartmentMapView() {
             <option value="all">{t('dept.filter.all')}</option>
           </select>
 
-          {(talukFilter || categoryFilter || statusFilter !== 'open') && (
+          {(talukFilter || categoryFilter || deptFilter || statusFilter !== 'open') && (
             <button
               type="button"
               onClick={() => setSearchParams(new URLSearchParams(), { replace: true })}

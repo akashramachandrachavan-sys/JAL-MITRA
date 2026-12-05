@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEPARTMENTS } from '../../shared/departments';
 import { CATEGORIES, LIMITS } from '../../shared/types';
 import { getUlb, resolveVijayapuraLocation, VIJAYAPURA_TALUKS } from '../../shared/vijayapura';
 
@@ -97,6 +98,7 @@ export const listSchema = z.object({
   location: optionalText(140),
   area_type: z.enum(['all', 'urban', 'rural']).default('all'),
   category: z.enum(['all', ...CATEGORIES]).default('all'),
+  department: z.enum(['all', ...DEPARTMENTS]).default('all'),
   assignee: z
     .string()
     .optional()
@@ -108,8 +110,13 @@ export const listSchema = z.object({
 });
 
 export const updateSchema = z.object({
-  action: z.enum(['start', 'progress', 'resolve', 'reject']),
+  action: z.enum(['start', 'progress', 'handoff', 'escalate', 'resolve', 'reject']),
   assignee_id: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.uuid().optional()),
+  target_dept: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.enum(DEPARTMENTS).optional()),
+  target_tier: z.preprocess(
+    (v) => (v === undefined || v === null || v === '' ? undefined : Number(v)),
+    z.number().int().min(1).max(3).optional(),
+  ),
   remark: cleanText(LIMITS.remark).pipe(z.string().min(3)),
   ftk_ph: optionalNumber(0, 14),
   ftk_chlorine_ppm: optionalNumber(0, 10),
@@ -118,7 +125,7 @@ export const updateSchema = z.object({
     z.enum(['clear', 'mild', 'high']).optional(),
   ),
   ftk_lab_sample_id: optionalText(60),
-});
+}).refine((v) => v.action !== 'handoff' || Boolean(v.target_dept), { path: ['target_dept'] });
 
 export const advisoryCreateSchema = z.object({
   taluk_id: z.string().refine((id) => TALUK_IDS.has(id)),
@@ -140,6 +147,7 @@ export const linemanCreateSchema = z
     phone: phoneSchema,
     taluk_id: z.string().refine((id) => TALUK_IDS.has(id)),
     ulb_id: optionalText(80),
+    department: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.enum(DEPARTMENTS).optional()),
   })
   .refine((v) => !v.ulb_id || getUlb(v.ulb_id)?.taluk.id === v.taluk_id, { path: ['ulb_id'] });
 

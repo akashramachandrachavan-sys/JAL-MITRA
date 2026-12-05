@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { resolveDepartmentRouting } from '../../shared/departments';
 import { CATEGORY_SLA_HOURS, LIMITS } from '../../shared/types';
 import { resolveVijayapuraLocation } from '../../shared/vijayapura';
 import { hmacHex, randomHex, randomTicketId } from '../lib/crypto';
@@ -88,6 +89,7 @@ publicRoutes.post('/reports', bodyLimit({ maxSize: MULTIPART_MAX, onError: tooLa
   const phoneMasked = `${input.phone.slice(0, 5)}•••••`;
   const repo = getRepo(c);
   const sla = CATEGORY_SLA_HOURS[input.category];
+  const routing = resolveDepartmentRouting(resolved.area_type, input.category);
 
   // Use exact GPS if supplied; otherwise fall back to the ULB/Taluk coordinate with gps_exact=false
   // so every complaint is visible on the Vijayapura District GIS Map.
@@ -123,8 +125,13 @@ publicRoutes.post('/reports', bodyLimit({ maxSize: MULTIPART_MAX, onError: tooLa
         reporter_name: input.reporter_name ?? null,
         phone_hash: phoneHash,
         phone_masked: phoneMasked,
+        primary_dept: routing.primary_dept,
+        current_dept: routing.current_dept,
+        next_dept: routing.next_dept,
+        dept_pipeline: routing.dept_pipeline,
+        authority_tier: routing.authority_tier,
       });
-      if (result === 'ok') return c.json({ ticket_id: ticket }, 201);
+      if (result === 'ok') return c.json({ ticket_id: ticket, routing }, 201);
     }
     throw new Error('Could not allocate a unique ticket id');
   } catch (err) {

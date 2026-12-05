@@ -1,18 +1,22 @@
 import {
   AlertTriangle,
   ArrowRight,
-  CheckCircle2,
-  Clock,
   HardHat,
-  Inbox,
   RotateCcw,
-  ShieldAlert,
-  Timer,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { CATEGORIES } from '../../../shared/types';
+import { DEPARTMENT_CATALOG, DEPARTMENTS, type DepartmentId } from '../../../shared/departments';
 import { formatLocationLabel, getTaluk, VIJAYAPURA_TALUKS } from '../../../shared/vijayapura';
+import {
+  DepartmentIcon,
+  KpiCriticalPulseIcon,
+  KpiOverdueAlertIcon,
+  KpiPendingClockIcon,
+  KpiResolvedCheckIcon,
+  KpiScheduleIcon,
+} from '../../components/DepartmentIcons';
 import { CategoryIcon, Notice, Spinner } from '../../components/ui';
 import { useI18n, type TKey } from '../../i18n';
 import { api } from '../../lib/api';
@@ -27,7 +31,11 @@ export default function DepartmentOverview() {
   usePageTitle(t('dept.nav.overview'));
 
   const [selectedTaluk, setSelectedTaluk] = useState('');
-  const overview = useAsync(() => api.admin.overview(selectedTaluk || undefined), [officer.email, selectedTaluk]);
+  const [selectedDept, setSelectedDept] = useState('');
+  const overview = useAsync(
+    () => api.admin.overview(selectedTaluk || undefined, selectedDept || undefined),
+    [officer.email, selectedTaluk, selectedDept],
+  );
 
   useEffect(() => {
     if (overview.error?.status === 401) onUnauthenticated();
@@ -36,6 +44,7 @@ export default function DepartmentOverview() {
   const data = overview.data;
   const maxCatCount = data ? Math.max(1, ...CATEGORIES.map((c) => data.by_category[c] ?? 0)) : 1;
   const talukQuery = selectedTaluk ? `&taluk=${encodeURIComponent(selectedTaluk)}` : '';
+  const deptQuery = selectedDept ? `&department=${encodeURIComponent(selectedDept)}` : '';
 
   return (
     <div className="space-y-8">
@@ -60,10 +69,29 @@ export default function DepartmentOverview() {
             ))}
           </select>
 
-          {selectedTaluk && (
+          {!officer.department && (
+            <select
+              aria-label={t('dept.filter.department')}
+              value={selectedDept}
+              onChange={(e) => setSelectedDept(e.target.value)}
+              className="input min-h-10 w-auto min-w-44 text-sm"
+            >
+              <option value="">{t('dept.filter.allDepts')}</option>
+              {DEPARTMENTS.map((deptId) => (
+                <option key={deptId} value={deptId}>
+                  {lang === 'kn' ? DEPARTMENT_CATALOG[deptId].short_kn : DEPARTMENT_CATALOG[deptId].short_en}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {(selectedTaluk || selectedDept) && (
             <button
               type="button"
-              onClick={() => setSelectedTaluk('')}
+              onClick={() => {
+                setSelectedTaluk('');
+                setSelectedDept('');
+              }}
               className="btn btn-secondary btn-sm"
             >
               <RotateCcw aria-hidden="true" className="size-3.5" />
@@ -202,92 +230,195 @@ export default function DepartmentOverview() {
             </ol>
           </section>
 
-          {/* 5 Calm Operational KPI Cards */}
+          {/* 5 Soft-Washed Operational KPI Cards (Refined Hierarchy & Custom Civic SVGs) */}
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
             <Link
-              to={`/department/queue?status=open${talukQuery}`}
-              className="card p-5 transition-colors hover:border-brand-600"
+              to={`/department/queue?status=open${talukQuery}${deptQuery}`}
+              className="group rounded-xl border border-[#fde68a]/80 bg-gradient-to-br from-[#fffbeb] via-[#fffdf6] to-white p-5 shadow-2xs transition-all hover:border-[#f59e0b] hover:shadow-sm"
             >
-              <div className="flex items-center justify-between text-ink-soft">
-                <span className="text-xs font-semibold uppercase tracking-wide">{t('dept.overview.kpi.open')}</span>
-                <span className="flex size-8 items-center justify-center rounded-md bg-brand-50 text-brand-700">
-                  <Inbox aria-hidden="true" className="size-4" />
-                </span>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium text-[#475569]">{t('dept.overview.kpi.open')}</p>
+                  <p className="mt-1.5 text-[28px] leading-tight font-bold tracking-tight tabular-nums text-[#0f172a]">
+                    {formatNumber(data.open_total)}
+                  </p>
+                  <p className="mt-1.5 text-xs font-medium text-[#d97706]">
+                    {formatNumber(data.by_status.reported ?? 0)} {t('status.reported').toLowerCase()} ·{' '}
+                    {formatNumber(data.by_status.in_progress ?? 0)} {t('status.in_progress').toLowerCase()}
+                  </p>
+                </div>
+                <KpiPendingClockIcon className="size-8 shrink-0 transition-transform duration-150 group-hover:scale-105" />
               </div>
-              <p className="mt-2 text-3xl font-bold tabular-nums text-ink">{formatNumber(data.open_total)}</p>
             </Link>
 
             <Link
-              to={`/department/queue?status=overdue${talukQuery}`}
-              className={`card p-5 transition-colors ${data.overdue_total > 0 ? 'border-alert-200 hover:border-alert-700' : 'hover:border-brand-600'
-                }`}
+              to={`/department/queue?status=resolved${talukQuery}${deptQuery}`}
+              className="group rounded-xl border border-[#a7f3d0]/80 bg-gradient-to-br from-[#ecfdf5] via-[#f6fef9] to-white p-5 shadow-2xs transition-all hover:border-[#10b981] hover:shadow-sm"
             >
-              <div className="flex items-center justify-between text-ink-soft">
-                <span className="text-xs font-semibold uppercase tracking-wide">{t('dept.overview.kpi.overdue')}</span>
-                <span
-                  className={`flex size-8 items-center justify-center rounded-md ${data.overdue_total > 0 ? 'bg-alert-50 text-alert-700' : 'bg-canvas text-ink-soft'
-                    }`}
-                >
-                  <Clock aria-hidden="true" className="size-4" />
-                </span>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium text-[#475569]">{t('dept.overview.kpi.resolved')}</p>
+                  <p className="mt-1.5 text-[28px] leading-tight font-bold tracking-tight tabular-nums text-[#0f172a]">
+                    {formatNumber(data.resolved_month)}
+                  </p>
+                  <p className="mt-1.5 text-xs font-medium text-[#059669]">
+                    {formatNumber(data.by_status.confirmed ?? 0)} {t('status.confirmed').toLowerCase()}
+                  </p>
+                </div>
+                <KpiResolvedCheckIcon className="size-8 shrink-0 transition-transform duration-150 group-hover:scale-105" />
               </div>
-              <p
-                className={`mt-2 text-3xl font-bold tabular-nums ${data.overdue_total > 0 ? 'text-alert-700' : 'text-ink'
-                  }`}
-              >
-                {formatNumber(data.overdue_total)}
-              </p>
             </Link>
 
             <Link
-              to={`/department/queue?status=open&sort=urgent${talukQuery}`}
-              className={`card p-5 transition-colors ${data.critical_open > 0 ? 'border-warn-200 hover:border-warn-700' : 'hover:border-brand-600'
-                }`}
+              to={`/department/queue?status=overdue${talukQuery}${deptQuery}`}
+              className="group rounded-xl border border-[#fecaca]/80 bg-gradient-to-br from-[#fef2f2] via-[#fff8f8] to-white p-5 shadow-2xs transition-all hover:border-[#ef4444] hover:shadow-sm"
             >
-              <div className="flex items-center justify-between text-ink-soft">
-                <span className="text-xs font-semibold uppercase tracking-wide">{t('dept.overview.kpi.critical')}</span>
-                <span
-                  className={`flex size-8 items-center justify-center rounded-md ${data.critical_open > 0 ? 'bg-warn-50 text-warn-700' : 'bg-canvas text-ink-soft'
-                    }`}
-                >
-                  <ShieldAlert aria-hidden="true" className="size-4" />
-                </span>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium text-[#475569]">{t('dept.overview.kpi.overdue')}</p>
+                  <p className="mt-1.5 text-[28px] leading-tight font-bold tracking-tight tabular-nums text-[#0f172a]">
+                    {formatNumber(data.overdue_total)}
+                  </p>
+                  <p className="mt-1.5 text-xs font-medium text-[#dc2626]">
+                    {data.overdue_total > 0
+                      ? lang === 'kn'
+                        ? 'SLA ಗಡುವು ಮೀರಿದೆ'
+                        : 'Past target SLA window'
+                      : lang === 'kn'
+                        ? 'ಎಲ್ಲವೂ SLA ಒಳಗಿದೆ'
+                        : 'All tickets within SLA'}
+                  </p>
+                </div>
+                <KpiOverdueAlertIcon className="size-8 shrink-0 transition-transform duration-150 group-hover:scale-105" />
               </div>
-              <p
-                className={`mt-2 text-3xl font-bold tabular-nums ${data.critical_open > 0 ? 'text-warn-700' : 'text-ink'
-                  }`}
-              >
-                {formatNumber(data.critical_open)}
-              </p>
             </Link>
 
             <Link
-              to={`/department/queue?status=resolved${talukQuery}`}
-              className="card p-5 transition-colors hover:border-brand-600"
+              to={`/department/queue?status=open&sort=urgent${talukQuery}${deptQuery}`}
+              className="group rounded-xl border border-[#fed7aa]/80 bg-gradient-to-br from-[#fff7ed] via-[#fffbf6] to-white p-5 shadow-2xs transition-all hover:border-[#ea580c] hover:shadow-sm"
             >
-              <div className="flex items-center justify-between text-ink-soft">
-                <span className="text-xs font-semibold uppercase tracking-wide">{t('dept.overview.kpi.resolved')}</span>
-                <span className="flex size-8 items-center justify-center rounded-md bg-ok-50 text-ok-700">
-                  <CheckCircle2 aria-hidden="true" className="size-4" />
-                </span>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium text-[#475569]">{t('dept.overview.kpi.critical')}</p>
+                  <p className="mt-1.5 text-[28px] leading-tight font-bold tracking-tight tabular-nums text-[#0f172a]">
+                    {formatNumber(data.critical_open)}
+                  </p>
+                  <p className="mt-1.5 text-xs font-medium text-[#c2410c]">
+                    {data.critical_open > 0
+                      ? lang === 'kn'
+                        ? '12 ಗಂ. ತುರ್ತು SLA ಸಕ್ರಿಯ'
+                        : '12h priority SLA active'
+                      : lang === 'kn'
+                        ? 'ತುರ್ತು ಬಾಕಿ ಇಲ್ಲ'
+                        : 'No critical backlog'}
+                  </p>
+                </div>
+                <KpiCriticalPulseIcon className="size-8 shrink-0 transition-transform duration-150 group-hover:scale-105" />
               </div>
-              <p className="mt-2 text-3xl font-bold tabular-nums text-ok-700">
-                {formatNumber(data.resolved_month)}
-              </p>
             </Link>
 
-            <div className="card p-5">
-              <div className="flex items-center justify-between text-ink-soft">
-                <span className="text-xs font-semibold uppercase tracking-wide">{t('dept.overview.kpi.avgHours')}</span>
-                <span className="flex size-8 items-center justify-center rounded-md bg-brand-50 text-brand-700">
-                  <Timer aria-hidden="true" className="size-4" />
-                </span>
+            <div className="rounded-xl border border-[#bfdbfe]/80 bg-gradient-to-br from-[#eff6ff] via-[#f7faff] to-white p-5 shadow-2xs">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium text-[#475569]">{t('dept.overview.kpi.avgHours')}</p>
+                  <p className="mt-1.5 text-[28px] leading-tight font-bold tracking-tight tabular-nums text-[#0f172a]">
+                    {data.avg_resolution_hours !== null ? `${data.avg_resolution_hours}h` : '—'}
+                  </p>
+                  <p className="mt-1.5 text-xs font-medium text-[#2563eb]">
+                    {lang === 'kn' ? 'ಜಿಲ್ಲಾ SLA ಮಾನದಂಡ' : 'District SLA benchmark'}
+                  </p>
+                </div>
+                <KpiScheduleIcon className="size-8 shrink-0" />
               </div>
-              <p className="mt-2 text-3xl font-bold tabular-nums text-ink">
-                {data.avg_resolution_hours !== null ? `${data.avg_resolution_hours}h` : '—'}
-              </p>
             </div>
           </section>
+
+          {/* Department-Wise Workload Across Vijayapura's 4 Wings */}
+          {data.by_department && (
+            <section className="space-y-3" aria-labelledby="by-dept-heading">
+              <div>
+                <h2 id="by-dept-heading" className="text-base font-bold text-ink">
+                  {t('dept.overview.byDeptTitle')}
+                </h2>
+                <p className="text-xs text-ink-soft">{t('dept.overview.byDeptSub')}</p>
+              </div>
+              <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+                {data.by_department.map((row) => {
+                  const deptId = row.department as DepartmentId;
+                  const info = DEPARTMENT_CATALOG[deptId];
+                  const theme =
+                    deptId === 'ulb_water'
+                      ? {
+                          card: 'border-[#bfdbfe]/80 bg-gradient-to-br from-[#eff6ff] via-[#f7faff] to-white hover:border-[#2563eb]',
+                          icon: 'text-[#2563eb]',
+                          meta: 'text-[#1d4ed8]',
+                        }
+                      : deptId === 'rdwsd_gp'
+                        ? {
+                            card: 'border-[#a7f3d0]/80 bg-gradient-to-br from-[#ecfdf5] via-[#f6fef9] to-white hover:border-[#059669]',
+                            icon: 'text-[#059669]',
+                            meta: 'text-[#047857]',
+                          }
+                        : deptId === 'water_lab'
+                          ? {
+                              card: 'border-[#fde68a]/80 bg-gradient-to-br from-[#fffbeb] via-[#fffdf6] to-white hover:border-[#d97706]',
+                              icon: 'text-[#d97706]',
+                              meta: 'text-[#b45309]',
+                            }
+                          : {
+                              card: 'border-[#fecaca]/80 bg-gradient-to-br from-[#fef2f2] via-[#fff8f8] to-white hover:border-[#dc2626]',
+                              icon: 'text-[#dc2626]',
+                              meta: 'text-[#b91c1c]',
+                            };
+                  return (
+                    <Link
+                      key={row.department}
+                      to={`/department/queue?department=${encodeURIComponent(row.department)}&status=open${talukQuery}`}
+                      className={`group flex flex-col justify-between gap-3.5 rounded-xl border p-5 shadow-2xs transition-all hover:shadow-sm ${theme.card}`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-[#0f172a]">
+                            {lang === 'kn' ? info.short_kn : info.short_en}
+                          </p>
+                          <p className="mt-0.5 text-xs text-[#64748b]">
+                            {lang === 'kn' ? info.agency_kn : info.agency_en}
+                          </p>
+                        </div>
+                        <DepartmentIcon
+                          department={deptId}
+                          className={`size-7 shrink-0 transition-transform duration-150 group-hover:scale-105 ${theme.icon}`}
+                        />
+                      </div>
+
+                      <div className="flex items-baseline justify-between gap-2 pt-1">
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="text-[26px] leading-none font-bold tracking-tight tabular-nums text-[#0f172a]">
+                            {formatNumber(row.open)}
+                          </span>
+                          <span className="text-xs font-medium text-[#64748b]">
+                            {t('dept.overview.colOpen').toLowerCase()}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs font-medium">
+                          {row.overdue > 0 && (
+                            <span className="text-[#dc2626]">
+                              {formatNumber(row.overdue)} {t('dept.filter.overdue').toLowerCase()}
+                            </span>
+                          )}
+                          {row.handoffs_waiting > 0 && (
+                            <span className={theme.meta}>
+                              {t('dept.overview.handoffsWaiting', { n: formatNumber(row.handoffs_waiting) })}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {/* Hotspots + Category Breakdown (Public Advisories section removed per requirement) */}
           <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">

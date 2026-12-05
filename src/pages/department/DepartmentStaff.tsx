@@ -16,10 +16,11 @@ import {
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import type { Lineman } from '../../../shared/types';
+import { DEPARTMENT_CATALOG, DEPARTMENTS, type DepartmentId } from '../../../shared/departments';
 import { formatLocationLabel, getTaluk, getUlb, VIJAYAPURA_TALUKS } from '../../../shared/vijayapura';
 import { Field } from '../../components/Field';
 import { Sheet } from '../../components/Sheet';
-import { CategoryIcon, Notice, PriorityBadge, SlaBadge, Spinner } from '../../components/ui';
+import { CategoryIcon, DepartmentBadge, Notice, PriorityBadge, SlaBadge, Spinner } from '../../components/ui';
 import { useI18n, type TKey } from '../../i18n';
 import { api, ApiClientError } from '../../lib/api';
 import { telHref, usePageTitle } from '../../lib/meta';
@@ -67,6 +68,7 @@ export default function DepartmentStaff() {
   const [phone, setPhone] = useState('');
   const [talukId, setTalukId] = useState(talukParam || VIJAYAPURA_TALUKS[0]!.id);
   const [ulbId, setUlbId] = useState('');
+  const [workerDept, setWorkerDept] = useState<'' | DepartmentId>(officer.department ?? '');
   const [adding, setAdding] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -170,10 +172,12 @@ export default function DepartmentStaff() {
         phone: digits,
         taluk_id: talukId,
         ulb_id: ulbId || null,
+        department: workerDept || null,
       });
       setName('');
       setPhone('');
       setUlbId('');
+      setWorkerDept(officer.department ?? '');
       setDrawerOpen(false);
       setFeedbackBanner(t('dept.staff.added'));
       staff.reload();
@@ -520,6 +524,11 @@ export default function DepartmentStaff() {
                                 : foundUlb.ulb.name_en
                               : t('dept.staff.allTalukOption')}
                           </p>
+                          {l.department && (
+                            <div className="mt-1">
+                              <DepartmentBadge department={l.department} compact />
+                            </div>
+                          )}
                         </td>
 
                         <td className="px-4 py-3.5 whitespace-nowrap">
@@ -679,6 +688,21 @@ export default function DepartmentStaff() {
                 {talukUlbs.map((u) => (
                   <option key={u.id} value={u.id}>
                     {lang === 'kn' ? u.name_kn : u.name_en}
+                  </option>
+                ))}
+              </select>
+            </Field>
+
+            <Field label={t('dept.staff.department')} optionalLabel={t('common.optional')}>
+              <select
+                className="input"
+                value={workerDept}
+                onChange={(e) => setWorkerDept(e.target.value as '' | DepartmentId)}
+              >
+                <option value="">{t('dept.staff.allDeptWorkers')}</option>
+                {DEPARTMENTS.map((d) => (
+                  <option key={d} value={d}>
+                    {lang === 'kn' ? DEPARTMENT_CATALOG[d].name_kn : DEPARTMENT_CATALOG[d].name_en}
                   </option>
                 ))}
               </select>

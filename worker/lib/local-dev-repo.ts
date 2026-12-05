@@ -1,4 +1,10 @@
 import {
+  getNextDeptInPipeline,
+  resolveDepartmentRouting,
+  type AuthorityTier,
+  type DepartmentId,
+} from '../../shared/departments';
+import {
   CONTAMINATION_CATEGORIES,
   type Category,
   type FtkReading,
@@ -14,7 +20,7 @@ import { VIJAYAPURA_TALUKS, type AreaType } from '../../shared/vijayapura';
 import type { OfficerRow } from '../types';
 import { hmacHex } from './crypto';
 import { ApiError } from './errors';
-import { computeOverviewStats, filterAndPaginateReports, isReportOverdue, type Repo } from './repo';
+import { computeOverviewStats, filterAndPaginateReports, isReportOverdue, resolveReportDeptFields, type Repo } from './repo';
 
 /**
  * Local-only Vijayapura District preview store persisted in Miniflare R2 (`_dev/vijayapura-v4.json`),
@@ -31,6 +37,9 @@ interface StoredLog {
   actor: 'citizen' | 'officer';
   actor_name: string | null;
   note: string | null;
+  department?: DepartmentId | null;
+  to_department?: DepartmentId | null;
+  tier?: AuthorityTier | null;
   created_at: string;
 }
 
@@ -45,6 +54,7 @@ interface StoredLineman {
   phone: string;
   taluk_id: string;
   ulb_id: string | null;
+  department?: DepartmentId | null;
   active: boolean;
 }
 
@@ -76,6 +86,13 @@ interface StoredReport {
   status: Status;
   assigned_to: string | null;
   officer_remark: string | null;
+  primary_dept?: DepartmentId;
+  current_dept?: DepartmentId;
+  next_dept?: DepartmentId | null;
+  dept_pipeline?: DepartmentId[];
+  authority_tier?: AuthorityTier;
+  escalated_at?: string | null;
+  handoff_note?: string | null;
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
@@ -127,8 +144,11 @@ function initialSeed(demoPhoneHash: string): DevState {
       { id: '11111111-1111-4111-8111-111111111110', name: 'Ningappa Angadi', phone: '+91-9845011010', taluk_id: 'devara-hipparagi', ulb_id: 'devara-hipparagi-tp', active: true },
       { id: '11111111-1111-4111-8111-111111111111', name: 'Vithal Jamadar', phone: '+91-9845011011', taluk_id: 'kolhar', ulb_id: 'kolhar-tp', active: true },
       { id: '11111111-1111-4111-8111-111111111112', name: 'Hanamantappa Pujari', phone: '+91-9845011012', taluk_id: 'nidagundi', ulb_id: 'nidagundi-tp', active: true },
-      { id: '11111111-1111-4111-8111-111111111113', name: 'Gururaj Deshmukh', phone: '+91-9845011013', taluk_id: 'tikota', ulb_id: 'tikota-tp', active: true },
-      { id: '11111111-1111-4111-8111-111111111114', name: 'Rajashekhar Teli', phone: '+91-9845011014', taluk_id: 'babaleshwar', ulb_id: 'babaleshwar-tp', active: true },
+      { id: '11111111-1111-4111-8111-111111111113', name: 'Gururaj Deshmukh', phone: '+91-9845011013', taluk_id: 'tikota', ulb_id: 'tikota-tp', department: 'ulb_water', active: true },
+      { id: '11111111-1111-4111-8111-111111111114', name: 'Rajashekhar Teli', phone: '+91-9845011014', taluk_id: 'babaleshwar', ulb_id: 'babaleshwar-tp', department: 'ulb_water', active: true },
+      { id: '11111111-1111-4111-8111-111111111115', name: 'Saddam Shekh (UGD Crew)', phone: '+91-9845011015', taluk_id: 'vijayapura', ulb_id: 'vijayapura-cc', department: 'ugd_sanitation', active: true },
+      { id: '11111111-1111-4111-8111-111111111116', name: 'Anitha Rathod (FTK Lab Tech)', phone: '+91-9845011016', taluk_id: 'vijayapura', ulb_id: null, department: 'water_lab', active: true },
+      { id: '11111111-1111-4111-8111-111111111117', name: 'Bhimanna Naik (Rural Waterman)', phone: '+91-9845011017', taluk_id: 'vijayapura', ulb_id: null, department: 'rdwsd_gp', active: true },
     ],
     officers: [
       {
@@ -137,6 +157,7 @@ function initialSeed(demoPhoneHash: string): DevState {
         full_name: 'S. M. Kulkarni',
         designation: 'Executive Engineer · Vijayapura District',
         role: 'district_admin',
+        department: null,
         taluk_id: null,
         ulb_id: null,
         active: true,
@@ -149,6 +170,59 @@ function initialSeed(demoPhoneHash: string): DevState {
         full_name: 'R. B. Desai',
         designation: 'Department Water Officer · Vijayapura District',
         role: 'district_admin',
+        department: null,
+        taluk_id: null,
+        ulb_id: null,
+        active: true,
+        failed_attempts: 0,
+        locked_until: null,
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000003',
+        email: 'kuwsdb@jalmitra.local',
+        full_name: 'Suresh M. Tangolli',
+        designation: 'Executive Engineer · KUWSDB & Urban Water',
+        role: 'district_admin',
+        department: 'ulb_water',
+        taluk_id: null,
+        ulb_id: null,
+        active: true,
+        failed_attempts: 0,
+        locked_until: null,
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000004',
+        email: 'rdwsd@jalmitra.local',
+        full_name: 'M. G. Biradar',
+        designation: 'Executive Engineer · RDWSD & Gram Panchayat (Rural)',
+        role: 'district_admin',
+        department: 'rdwsd_gp',
+        taluk_id: null,
+        ulb_id: null,
+        active: true,
+        failed_attempts: 0,
+        locked_until: null,
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000005',
+        email: 'lab@jalmitra.local',
+        full_name: 'Dr. Kavita Kulkarni',
+        designation: 'District Chemist · RDW&SD Water Quality Lab',
+        role: 'district_admin',
+        department: 'water_lab',
+        taluk_id: null,
+        ulb_id: null,
+        active: true,
+        failed_attempts: 0,
+        locked_until: null,
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000006',
+        email: 'ugd@jalmitra.local',
+        full_name: 'Shekhar S. Mali',
+        designation: 'UGD & Sanitation Wing · Vijayapura',
+        role: 'district_admin',
+        department: 'ugd_sanitation',
         taluk_id: null,
         ulb_id: null,
         active: true,
@@ -161,6 +235,7 @@ function initialSeed(demoPhoneHash: string): DevState {
         full_name: 'Taluk Scoped Test Officer',
         designation: 'Taluk Water Officer · Basavana Bagewadi',
         role: 'taluk_officer',
+        department: null,
         taluk_id: 'basavana-bagewadi',
         ulb_id: null,
         active: true,
@@ -384,8 +459,11 @@ export function createLocalDevRepo(env: Env): Repo {
       const state = (await existing.json()) as DevState;
       let dirty = false;
 
-      // Upgrade bagewadi@jalmitra.local in persisted state to full district access so all 13 taluks show
       for (const off of state.officers) {
+        if (off.department === undefined) {
+          off.department = null;
+          dirty = true;
+        }
         if (
           (off.email === 'bagewadi@jalmitra.local' || off.email === 'pdo@jalmitra.local') &&
           (off.role !== 'district_admin' || off.taluk_id !== null || off.ulb_id !== null)
@@ -398,21 +476,90 @@ export function createLocalDevRepo(env: Env): Repo {
         }
       }
 
-      // Ensure scoped test officer exists for automated RBAC verification
-      if (!state.officers.some((o) => o.email === 'scoped-taluk@jalmitra.local')) {
-        state.officers.push({
+      const requiredOfficers: StoredOfficer[] = [
+        {
+          id: '00000000-0000-4000-8000-000000000003',
+          email: 'kuwsdb@jalmitra.local',
+          full_name: 'Suresh M. Tangolli',
+          designation: 'Executive Engineer · KUWSDB & Urban Water',
+          role: 'district_admin',
+          department: 'ulb_water',
+          taluk_id: null,
+          ulb_id: null,
+          active: true,
+          failed_attempts: 0,
+          locked_until: null,
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000004',
+          email: 'rdwsd@jalmitra.local',
+          full_name: 'M. G. Biradar',
+          designation: 'Executive Engineer · RDWSD & Gram Panchayat (Rural)',
+          role: 'district_admin',
+          department: 'rdwsd_gp',
+          taluk_id: null,
+          ulb_id: null,
+          active: true,
+          failed_attempts: 0,
+          locked_until: null,
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000005',
+          email: 'lab@jalmitra.local',
+          full_name: 'Dr. Kavita Kulkarni',
+          designation: 'District Chemist · RDW&SD Water Quality Lab',
+          role: 'district_admin',
+          department: 'water_lab',
+          taluk_id: null,
+          ulb_id: null,
+          active: true,
+          failed_attempts: 0,
+          locked_until: null,
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000006',
+          email: 'ugd@jalmitra.local',
+          full_name: 'Shekhar S. Mali',
+          designation: 'UGD & Sanitation Wing · Vijayapura',
+          role: 'district_admin',
+          department: 'ugd_sanitation',
+          taluk_id: null,
+          ulb_id: null,
+          active: true,
+          failed_attempts: 0,
+          locked_until: null,
+        },
+        {
           id: '00000000-0000-4000-8000-000000000099',
           email: 'scoped-taluk@jalmitra.local',
           full_name: 'Taluk Scoped Test Officer',
           designation: 'Taluk Water Officer · Basavana Bagewadi',
           role: 'taluk_officer',
+          department: null,
           taluk_id: 'basavana-bagewadi',
           ulb_id: null,
           active: true,
           failed_attempts: 0,
           locked_until: null,
-        });
-        dirty = true;
+        },
+      ];
+      for (const reqOff of requiredOfficers) {
+        if (!state.officers.some((o) => o.email === reqOff.email)) {
+          state.officers.push(reqOff);
+          dirty = true;
+        }
+      }
+
+      const specialistWorkers: StoredLineman[] = [
+        { id: '11111111-1111-4111-8111-111111111115', name: 'Saddam Shekh (UGD Crew)', phone: '+91-9845011015', taluk_id: 'vijayapura', ulb_id: 'vijayapura-cc', department: 'ugd_sanitation', active: true },
+        { id: '11111111-1111-4111-8111-111111111116', name: 'Anitha Rathod (FTK Lab Tech)', phone: '+91-9845011016', taluk_id: 'vijayapura', ulb_id: null, department: 'water_lab', active: true },
+        { id: '11111111-1111-4111-8111-111111111117', name: 'Bhimanna Naik (Rural Waterman)', phone: '+91-9845011017', taluk_id: 'vijayapura', ulb_id: null, department: 'rdwsd_gp', active: true },
+      ];
+      for (const sw of specialistWorkers) {
+        if (!state.linemen.some((l) => l.id === sw.id)) {
+          state.linemen.push(sw);
+          dirty = true;
+        }
       }
 
       // Ensure all 14 core taluk linemen are active if an older session deactivated Basavana Bagewadi workers
@@ -423,9 +570,23 @@ export function createLocalDevRepo(env: Env): Repo {
         }
       }
 
-      if (state.advisories.some((a) => a.active)) {
-        for (const a of state.advisories) a.active = false;
-        dirty = true;
+      for (const r of state.reports) {
+        if (!r.primary_dept || !r.current_dept || !r.dept_pipeline || !r.authority_tier) {
+          const plan = resolveDepartmentRouting(r.area_type, r.category);
+          r.primary_dept = plan.primary_dept;
+          r.current_dept = plan.current_dept;
+          r.next_dept = r.status === 'resolved' || r.status === 'confirmed' || r.status === 'rejected' ? null : plan.next_dept;
+          r.dept_pipeline = plan.dept_pipeline;
+          r.authority_tier = plan.authority_tier;
+          dirty = true;
+        }
+      }
+
+      for (const a of state.advisories) {
+        if (a.id === 'aaaa0000-0000-4000-8000-000000000001' && a.active) {
+          a.active = false;
+          dirty = true;
+        }
       }
 
       if (dirty) await save(state);
@@ -562,11 +723,29 @@ export function createLocalDevRepo(env: Env): Repo {
         status: 'reported',
         assigned_to: null,
         officer_remark: null,
+        primary_dept: input.primary_dept,
+        current_dept: input.current_dept,
+        next_dept: input.next_dept,
+        dept_pipeline: input.dept_pipeline,
+        authority_tier: input.authority_tier,
+        escalated_at: null,
+        handoff_note: null,
         created_at: iso,
         updated_at: iso,
         resolved_at: null,
         confirmed_at: null,
-        logs: [{ event: 'created', actor: 'citizen', actor_name: null, note: null, created_at: iso }],
+        logs: [
+          {
+            event: 'created',
+            actor: 'citizen',
+            actor_name: null,
+            note: null,
+            department: input.current_dept,
+            to_department: null,
+            tier: input.authority_tier,
+            created_at: iso,
+          },
+        ],
       });
       await save(state);
       return 'ok';
@@ -577,6 +756,7 @@ export function createLocalDevRepo(env: Env): Repo {
       const r = state.reports.find((item) => item.ticket_id === ticket);
       if (!r) return null;
       const lm = r.assigned_to ? state.linemen.find((l) => l.id === r.assigned_to) : null;
+      const dept = resolveReportDeptFields(r);
       return {
         ticket_id: r.ticket_id,
         location_key: r.location_key,
@@ -601,9 +781,18 @@ export function createLocalDevRepo(env: Env): Repo {
         assigned_lineman_name: lm?.name ?? null,
         assigned_lineman_phone: lm?.phone ?? null,
         officer_remark: r.officer_remark,
+        ...dept,
         created_at: r.created_at,
         updated_at: r.updated_at,
-        timeline: r.logs.map(({ event, actor, note, created_at }) => ({ event, actor, note, created_at })),
+        timeline: r.logs.map(({ event, actor, note, department, to_department, tier, created_at }) => ({
+          event,
+          actor,
+          note,
+          department: department ?? null,
+          to_department: to_department ?? null,
+          tier: tier ?? null,
+          created_at,
+        })),
       };
     },
 
@@ -633,6 +822,8 @@ export function createLocalDevRepo(env: Env): Repo {
             category: r.category,
             status: r.status,
             priority: r.priority,
+            current_dept: resolveReportDeptFields(r).current_dept,
+            authority_tier: resolveReportDeptFields(r).authority_tier,
             created_at: r.created_at,
           });
         }
@@ -700,7 +891,10 @@ export function createLocalDevRepo(env: Env): Repo {
     async getOverview(scope, threshold, days) {
       const state = await load();
       const scopedReports = state.reports.filter(
-        (r) => (!scope.taluk_id || r.taluk_id === scope.taluk_id) && (!scope.ulb_id || r.ulb_id === scope.ulb_id),
+        (r) =>
+          (!scope.taluk_id || r.taluk_id === scope.taluk_id) &&
+          (!scope.ulb_id || r.ulb_id === scope.ulb_id) &&
+          (!scope.department || resolveReportDeptFields(r).current_dept === scope.department),
       );
       const scopedLinemen = state.linemen.filter(
         (l) => l.active && (!scope.taluk_id || l.taluk_id === scope.taluk_id),
@@ -722,7 +916,7 @@ export function createLocalDevRepo(env: Env): Repo {
       return state.linemen
         .filter((l) => (!scope.taluk_id || l.taluk_id === scope.taluk_id) && (includeInactive || l.active))
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map<Lineman>((l) => ({ ...l, open_count: loadById.get(l.id) ?? 0 }));
+        .map<Lineman>((l) => ({ ...l, department: l.department ?? null, open_count: loadById.get(l.id) ?? 0 }));
     },
 
     async createLineman(input) {
@@ -733,11 +927,12 @@ export function createLocalDevRepo(env: Env): Repo {
         phone: input.phone,
         taluk_id: input.taluk_id,
         ulb_id: input.ulb_id,
+        department: input.department,
         active: true,
       };
       state.linemen.push(item);
       await save(state);
-      return { ...item, open_count: 0 };
+      return { ...item, department: item.department ?? null, open_count: 0 };
     },
 
     async patchLineman(id, scope, patch) {
@@ -754,7 +949,7 @@ export function createLocalDevRepo(env: Env): Repo {
       const open_count = state.reports.filter(
         (r) => r.assigned_to === id && (r.status === 'reported' || r.status === 'in_progress'),
       ).length;
-      return { ...item, open_count };
+      return { ...item, department: item.department ?? null, open_count };
     },
 
     async deleteLineman(id, scope) {
@@ -782,6 +977,9 @@ export function createLocalDevRepo(env: Env): Repo {
       if (params.location) scoped = scoped.filter((r) => r.location_key === params.location);
       if (params.area_type !== 'all') scoped = scoped.filter((r) => r.area_type === params.area_type);
       if (params.category !== 'all') scoped = scoped.filter((r) => r.category === params.category);
+      if (params.department !== 'all') {
+        scoped = scoped.filter((r) => resolveReportDeptFields(r).current_dept === params.department);
+      }
       if (params.assignee) scoped = scoped.filter((r) => r.assigned_to === params.assignee);
 
       const lmMap = new Map(state.linemen.map((l) => [l.id, l.name]));
@@ -793,6 +991,7 @@ export function createLocalDevRepo(env: Env): Repo {
       const r = state.reports.find((item) => item.ticket_id === ticket);
       if (!r) return null;
       const lm = r.assigned_to ? state.linemen.find((l) => l.id === r.assigned_to) : null;
+      const dept = resolveReportDeptFields(r);
       return {
         ticket_id: r.ticket_id,
         location_key: r.location_key,
@@ -816,6 +1015,7 @@ export function createLocalDevRepo(env: Env): Repo {
         assigned_to: r.assigned_to,
         assigned_name: lm?.name ?? null,
         officer_remark: r.officer_remark,
+        ...dept,
         created_at: r.created_at,
         updated_at: r.updated_at,
         photo_urls: (r.photo_keys ?? []).map((k) => `/api/admin/media/${k}`),
@@ -838,8 +1038,13 @@ export function createLocalDevRepo(env: Env): Repo {
         throw new ApiError(400, 'INVALID_ASSIGNEE');
       }
 
+      const deptState = resolveReportDeptFields(r);
+      const fromDept = deptState.current_dept;
       let nextStatus: Status;
       let logEvent: LogEvent;
+      let toDept: DepartmentId | null = null;
+      let logTier: AuthorityTier = deptState.authority_tier;
+
       if (params.action === 'start') {
         if (r.status !== 'reported' && r.status !== 'in_progress') throw new ApiError(409, 'INVALID_TRANSITION');
         if (!params.assignee_id && !r.assigned_to) throw new ApiError(400, 'ASSIGNEE_REQUIRED');
@@ -849,14 +1054,36 @@ export function createLocalDevRepo(env: Env): Repo {
         if (r.status !== 'in_progress' && r.status !== 'reported') throw new ApiError(409, 'INVALID_TRANSITION');
         nextStatus = 'in_progress';
         logEvent = 'progress_note';
+      } else if (params.action === 'handoff') {
+        if (r.status !== 'in_progress' && r.status !== 'reported') throw new ApiError(409, 'INVALID_TRANSITION');
+        if (!params.target_dept) throw new ApiError(400, 'VALIDATION', ['target_dept']);
+        nextStatus = 'in_progress';
+        logEvent = 'handoff';
+        toDept = params.target_dept;
+        r.current_dept = params.target_dept;
+        r.dept_pipeline = deptState.dept_pipeline.includes(params.target_dept)
+          ? deptState.dept_pipeline
+          : [...deptState.dept_pipeline, params.target_dept];
+        r.next_dept = getNextDeptInPipeline(r.dept_pipeline, params.target_dept);
+        r.handoff_note = trimmed;
+      } else if (params.action === 'escalate') {
+        if (r.status !== 'reported' && r.status !== 'in_progress') throw new ApiError(409, 'INVALID_TRANSITION');
+        nextStatus = r.status;
+        logEvent = 'escalated';
+        const nextTier = Math.min(3, params.target_tier ?? deptState.authority_tier + 1) as AuthorityTier;
+        r.authority_tier = nextTier;
+        r.escalated_at = new Date().toISOString();
+        logTier = nextTier;
       } else if (params.action === 'resolve') {
         if (r.status !== 'in_progress' && r.status !== 'reported') throw new ApiError(409, 'INVALID_TRANSITION');
         nextStatus = 'resolved';
         logEvent = 'resolved';
+        r.next_dept = null;
       } else {
         if (r.status !== 'reported' && r.status !== 'in_progress') throw new ApiError(409, 'INVALID_TRANSITION');
         nextStatus = 'rejected';
         logEvent = 'rejected';
+        r.next_dept = null;
       }
 
       const iso = new Date().toISOString();
@@ -876,6 +1103,9 @@ export function createLocalDevRepo(env: Env): Repo {
         actor: 'officer',
         actor_name: params.officer_name.slice(0, 80),
         note: trimmed,
+        department: fromDept,
+        to_department: toDept,
+        tier: logTier,
         created_at: iso,
       });
       await save(state);

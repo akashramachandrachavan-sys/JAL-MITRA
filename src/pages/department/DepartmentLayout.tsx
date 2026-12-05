@@ -1,15 +1,14 @@
 import {
   ClipboardList,
   HardHat,
-  House,
   LayoutDashboard,
   LogOut,
   MapPin,
-  Shield,
 } from 'lucide-react';
 import { useCallback, useEffect } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
 import type { Lineman, Officer } from '../../../shared/types';
+import { DEPARTMENT_CATALOG } from '../../../shared/departments';
 import { getTaluk, getUlb } from '../../../shared/vijayapura';
 import { Brand, LanguageToggle } from '../../components/Brand';
 import { Spinner } from '../../components/ui';
@@ -48,22 +47,26 @@ export function formatJurisdictionLabel(
   lang: 'en' | 'kn',
   t: (k: TKey, v?: Record<string, string | number>) => string,
 ) {
+  const deptInfo = officer.department ? DEPARTMENT_CATALOG[officer.department] : null;
+  const deptLabel = deptInfo ? (lang === 'kn' ? deptInfo.short_kn : deptInfo.short_en) : null;
   if (officer.ulb_id) {
     const found = getUlb(officer.ulb_id);
     const label = found ? (lang === 'kn' ? found.ulb.name_kn : found.ulb.name_en) : officer.ulb_id;
-    return t('dept.scope.ulb', { ulb: label });
+    const base = t('dept.scope.ulb', { ulb: label });
+    return deptLabel ? `${base} · ${deptLabel}` : base;
   }
   if (officer.taluk_id) {
     const tk = getTaluk(officer.taluk_id);
-    return t('dept.scope.taluk', { taluk: tk ? (lang === 'kn' ? tk.name_kn : tk.name_en) : officer.taluk_id });
+    const base = t('dept.scope.taluk', { taluk: tk ? (lang === 'kn' ? tk.name_kn : tk.name_en) : officer.taluk_id });
+    return deptLabel ? `${base} · ${deptLabel}` : base;
   }
-  return t('dept.scope.district');
+  return deptLabel ?? t('dept.scope.district');
 }
 
 export default function DepartmentLayout() {
   const { t, lang, formatNumber } = useI18n();
   const { meta } = useMeta();
-  const { officer, status, logout, refresh, invalidate, setActiveRole } = useSession();
+  const { officer, status, logout, refresh, invalidate } = useSession();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
 
@@ -121,50 +124,15 @@ export default function DepartmentLayout() {
       </a>
 
       <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-xs print-hide">
-        <div className="page-shell flex h-16 items-center justify-between gap-3">
+        <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <Link to="/department" aria-label={t('dept.nav.overview')} className="shrink-0">
               <Brand subtitle={districtName} />
             </Link>
-            <span className="hidden items-center gap-1.5 rounded-md border border-brand-100 bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 md:inline-flex">
-              <Shield aria-hidden="true" className="size-3.5" />
-              {scopeLabel}
-            </span>
           </div>
 
           <div className="flex items-center gap-2">
             <LanguageToggle />
-
-            {/* Portal Switcher: Resident <-> Department (active) */}
-            <div
-              role="group"
-              aria-label={t('nav.switchRole')}
-              className="hidden items-center rounded-md border border-line bg-canvas p-0.5 sm:inline-flex"
-            >
-              <Link
-                to="/"
-                onClick={() => setActiveRole('resident')}
-                className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-semibold text-ink-soft transition-colors hover:text-ink"
-              >
-                <House aria-hidden="true" className="size-3.5 text-brand-700" />
-                <span>{t('portal.resident')}</span>
-              </Link>
-              <span
-                aria-current="true"
-                className="rounded bg-surface px-2.5 py-1.5 text-xs font-semibold text-brand-700 shadow-2xs"
-              >
-                {t('portal.department')}
-              </span>
-            </div>
-
-            <Link
-              to="/"
-              onClick={() => setActiveRole('resident')}
-              aria-label={t('portal.resident')}
-              className="btn btn-secondary btn-sm px-2.5 sm:hidden"
-            >
-              <House aria-hidden="true" className="size-4 text-brand-700" />
-            </Link>
 
             <button
               type="button"
@@ -205,11 +173,11 @@ export default function DepartmentLayout() {
         </nav>
       </header>
 
-      <div className="page-shell flex flex-1 gap-8 py-6 lg:py-8">
-        {/* Desktop left navigation sidebar */}
-        <aside className="hidden w-60 shrink-0 lg:block print-hide">
-          <div className="sticky top-24 space-y-5">
-            <div className="rounded-lg border border-line bg-canvas p-4">
+      <div className="flex flex-1">
+        {/* Desktop left navigation sidebar (docked full-height to the end) */}
+        <aside className="hidden w-72 shrink-0 border-e border-line bg-canvas/50 lg:block print-hide">
+          <div className="sticky top-16 space-y-5 p-5">
+            <div className="rounded-lg border border-line bg-surface p-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">{scopeLabel}</p>
               <p className="mt-1 truncate text-sm font-bold text-ink">{officer.full_name}</p>
               <p className="truncate text-xs text-ink-soft">{officer.designation}</p>
@@ -229,7 +197,7 @@ export default function DepartmentLayout() {
                       return `flex items-center justify-between gap-2 rounded-md px-3.5 py-2.5 text-sm font-semibold transition-colors ${
                         active
                           ? 'bg-brand-700 text-white'
-                          : 'text-ink-soft hover:bg-canvas hover:text-ink'
+                          : 'text-ink-soft hover:bg-surface hover:text-ink'
                       }`;
                     }}
                   >
@@ -244,7 +212,7 @@ export default function DepartmentLayout() {
                           {isStaffItem && linemenState.data && (
                             <span
                               className={`rounded px-1.5 py-0.5 font-mono text-xs tabular-nums ${
-                                active ? 'bg-white/20 text-white' : 'bg-canvas text-ink-soft'
+                                active ? 'bg-white/20 text-white' : 'bg-surface text-ink-soft'
                               }`}
                             >
                               {formatNumber(activeLinemenCount)}
@@ -260,23 +228,21 @@ export default function DepartmentLayout() {
           </div>
         </aside>
 
-        <main id="main" className="min-w-0 flex-1">
-          <Outlet
-            context={
-              {
-                officer,
-                linemen: linemenState.data ?? [],
-                reloadLinemen: linemenState.reload,
-                onUnauthenticated,
-              } satisfies DepartmentOutletContext
-            }
-          />
+        <main id="main" className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          <div className="mx-auto max-w-6xl">
+            <Outlet
+              context={
+                {
+                  officer,
+                  linemen: linemenState.data ?? [],
+                  reloadLinemen: linemenState.reload,
+                  onUnauthenticated,
+                } satisfies DepartmentOutletContext
+              }
+            />
+          </div>
         </main>
       </div>
-
-      <footer className="border-t border-line bg-canvas py-5 print-hide">
-        <p className="page-shell text-xs text-ink-faint">{t('common.disclaimer')}</p>
-      </footer>
     </div>
   );
 }

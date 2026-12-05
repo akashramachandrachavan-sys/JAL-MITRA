@@ -644,4 +644,132 @@ describe('Jal Mitra (Vijayapura District) — End-to-End & Security Verification
     }
     assert.equal(statuses[6], 429);
   });
+
+  it('9. enforces multi-department routing, cross-department RBAC, handoffs, escalations, and citizen tracking details', async () => {
+    const ip = testIp(110);
+    const phone = `9${String(randomInt(100_000_000, 999_999_999))}`;
+
+    // A) Submit an urban sewage_mixing complaint with name, description, and photo
+    const sewageForm = new FormData();
+    sewageForm.set('taluk_id', 'vijayapura');
+    sewageForm.set('area_type', 'urban');
+    sewageForm.set('ulb_id', 'vijayapura-cc');
+    sewageForm.set('ward_no', '7');
+    sewageForm.set('category', 'sewage_mixing');
+    sewageForm.set('reporter_name', 'Akash Chavan');
+    sewageForm.set('phone', phone);
+    sewageForm.set('description', 'Drainage water mixing with morning tap supply.');
+    sewageForm.set('photo', new File([TINY_PNG], 'sewage.png', { type: 'image/png' }));
+
+    const createRes = await fetch(`${BASE}/api/reports`, {
+      method: 'POST',
+      headers: { Origin: BASE, 'CF-Connecting-IP': ip },
+      body: sewageForm,
+    });
+    assert.equal(createRes.status, 201);
+    const createdBody = await createRes.json();
+    const ticket = createdBody.ticket_id;
+    assert.equal(createdBody.routing.current_dept, 'ugd_sanitation');
+    assert.equal(createdBody.routing.next_dept, 'ulb_water');
+    assert.deepEqual(createdBody.routing.dept_pipeline, ['ugd_sanitation', 'ulb_water', 'water_lab']);
+    assert.equal(createdBody.routing.authority_tier, 2);
+
+    // Citizen tracking returns reporter_name, masked phone (last 5 masked), photo_urls, and dept pipeline
+    const tracked1 = await (
+      await fetch(`${BASE}/api/track/${ticket}`, { headers: { 'CF-Connecting-IP': ip } })
+    ).json();
+    assert.equal(tracked1.reporter_name, 'Akash Chavan');
+    assert.equal(tracked1.phone_masked, `${phone.slice(0, 5)}•••••`);
+    assert.equal(tracked1.description, 'Drainage water mixing with morning tap supply.');
+    assert.equal(tracked1.photo_urls.length, 1);
+    assert.equal(tracked1.current_dept, 'ugd_sanitation');
+    assert.equal(tracked1.next_dept, 'ulb_water');
+
+    // Citizen photo preview endpoint serves image with sandboxed CSP
+    const photoPreviewRes = await fetch(`${BASE}${tracked1.photo_urls[0]}`, {
+      headers: { 'CF-Connecting-IP': ip },
+    });
+    assert.equal(photoPreviewRes.status, 200);
+    assert.equal(photoPreviewRes.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+
+    // B) Submit a rural pipe_leak complaint -> routed exclusively to rdwsd_gp
+    const ruralForm = new FormData();
+    ruralForm.set('taluk_id', 'vijayapura');
+    ruralForm.set('area_type', 'rural');
+    ruralForm.set('village_name', 'Ainapur');
+    ruralForm.set('category', 'pipe_leak');
+    ruralForm.set('phone', `9${String(randomInt(100_000_000, 999_999_999))}`);
+    const ruralRes = await fetch(`${BASE}/api/reports`, {
+      method: 'POST',
+      headers: { Origin: BASE, 'CF-Connecting-IP': testIp(111) },
+      body: ruralForm,
+    });
+    assert.equal(ruralRes.status, 201);
+    const { ticket_id: ruralTicket, routing: ruralRouting } = await ruralRes.json();
+    assert.equal(ruralRouting.current_dept, 'rdwsd_gp');
+    assert.equal(ruralRouting.next_dept, null);
+
+    // C) Water Lab officer CANNOT inspect rural pipe_leak (403 FORBIDDEN_JURISDICTION),
+    //    but CAN inspect the sewage_mixing complaint in their pipeline
+    const { cookie: labCookie, officer: labOfficer } = await loginAs('lab@jalmitra.local', ip);
+    assert.equal(labOfficer.department, 'water_lab');
+
+    const crossDeptRead = await fetch(`${BASE}/api/admin/reports/${ruralTicket}`, {
+      headers: { Cookie: labCookie, 'CF-Connecting-IP': ip },
+    });
+    assert.equal(crossDeptRead.status, 403);
+    assert.equal((await crossDeptRead.json()).error.code, 'FORBIDDEN_JURISDICTION');
+
+    // D) UGD officer hands off sewage_mixing -> Municipal Water -> Water Lab + escalates to Tier 3
+    const { cookie: ugdCookie } = await loginAs('ugd@jalmitra.local', ip);
+    const handoff1 = await fetch(`${BASE}/api/admin/reports/${ticket}`, {
+      method: 'PATCH',
+      headers: { Origin: BASE, Cookie: ugdCookie, 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({
+        action: 'handoff',
+        target_dept: 'ulb_water',
+        remark: 'Sealed leaking sewer manhole joint; handing over to Municipal Water for pipe flushing.',
+      }),
+    });
+    assert.equal(handoff1.status, 200);
+
+    const { cookie: kuwsdbCookie } = await loginAs('kuwsdb@jalmitra.local', ip);
+    const handoff2 = await fetch(`${BASE}/api/admin/reports/${ticket}`, {
+      method: 'PATCH',
+      headers: { Origin: BASE, Cookie: kuwsdbCookie, 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({
+        action: 'handoff',
+        target_dept: 'water_lab',
+        remark: 'Replaced damaged potable coupler and flushed Ward 7 branch; requesting Water Lab clearance.',
+      }),
+    });
+    assert.equal(handoff2.status, 200);
+
+    const escalateRes = await fetch(`${BASE}/api/admin/reports/${ticket}`, {
+      method: 'PATCH',
+      headers: { Origin: BASE, Cookie: labCookie, 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify({
+        action: 'escalate',
+        target_tier: 3,
+        remark: 'Escalated to DHO & District Lab for formal bacteriological verification.',
+      }),
+    });
+    assert.equal(escalateRes.status, 200);
+
+    const trackedAfterHandoffs = await (
+      await fetch(`${BASE}/api/track/${ticket}`, { headers: { 'CF-Connecting-IP': ip } })
+    ).json();
+    assert.equal(trackedAfterHandoffs.current_dept, 'water_lab');
+    assert.equal(trackedAfterHandoffs.next_dept, null);
+    assert.equal(trackedAfterHandoffs.authority_tier, 3);
+    assert.ok(trackedAfterHandoffs.timeline.some((e) => e.event === 'handoff' && e.to_department === 'ulb_water'));
+    assert.ok(trackedAfterHandoffs.timeline.some((e) => e.event === 'escalated' && e.tier === 3));
+
+    // Overview returns by_department breakdown across all 4 Vijayapura wings
+    const { cookie: districtCookie } = await loginAs('pdo@jalmitra.local', ip);
+    const overview = await (
+      await fetch(`${BASE}/api/admin/overview`, { headers: { Cookie: districtCookie, 'CF-Connecting-IP': ip } })
+    ).json();
+    assert.equal(overview.by_department.length, 4);
+  });
 });

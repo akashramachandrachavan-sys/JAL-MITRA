@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import { z } from 'zod';
+import { DEPARTMENTS, type AuthorityTier, type DepartmentId } from '../../shared/departments';
 import { LIMITS } from '../../shared/types';
 import { formatLocationLabel, getTaluk } from '../../shared/vijayapura';
 import { randomHex } from '../lib/crypto';
@@ -43,20 +44,31 @@ function publicOfficer(officer: OfficerRow) {
     full_name: officer.full_name,
     designation: officer.designation,
     role: officer.role,
+    department: officer.department,
     taluk_id: officer.taluk_id,
     ulb_id: officer.ulb_id,
   };
 }
 
 function officerScope(officer: OfficerRow): JurisdictionScope {
-  return { taluk_id: officer.taluk_id, ulb_id: officer.ulb_id };
+  return { taluk_id: officer.taluk_id, ulb_id: officer.ulb_id, department: officer.department };
 }
 
-function assertReportInScope(officer: OfficerRow, target: { taluk_id: string; ulb_id: string | null }) {
+function assertReportInScope(
+  officer: OfficerRow,
+  target: { taluk_id: string; ulb_id: string | null; current_dept?: DepartmentId; dept_pipeline?: DepartmentId[] },
+) {
   if (officer.taluk_id && target.taluk_id !== officer.taluk_id) {
     throw new ApiError(403, 'FORBIDDEN_JURISDICTION');
   }
   if (officer.ulb_id && target.ulb_id !== officer.ulb_id) {
+    throw new ApiError(403, 'FORBIDDEN_JURISDICTION');
+  }
+  if (
+    officer.department &&
+    target.current_dept !== officer.department &&
+    !(target.dept_pipeline ?? []).includes(officer.department)
+  ) {
     throw new ApiError(403, 'FORBIDDEN_JURISDICTION');
   }
 }
@@ -139,10 +151,14 @@ adminRoutes.get('/me', (c) => c.json({ officer: publicOfficer(c.get('officer')) 
 adminRoutes.get('/overview', async (c) => {
   const officer = c.get('officer');
   const queryTaluk = c.req.query('taluk');
+  const queryDept = c.req.query('department');
   const validTaluk = queryTaluk && getTaluk(queryTaluk) ? queryTaluk : undefined;
+  const validDept =
+    queryDept && (DEPARTMENTS as readonly string[]).includes(queryDept) ? (queryDept as DepartmentId) : undefined;
   const scope: JurisdictionScope = {
     taluk_id: officer.taluk_id ?? validTaluk ?? null,
     ulb_id: officer.ulb_id,
+    department: officer.department ?? validDept ?? null,
   };
   const stats = await getRepo(c).getOverview(
     scope,
@@ -176,6 +192,7 @@ adminRoutes.post('/linemen', bodyLimit({ maxSize: 4 * 1024, onError: tooLarge })
     phone: `+91-${parsed.data.phone}`,
     taluk_id: parsed.data.taluk_id,
     ulb_id: parsed.data.ulb_id ?? officer.ulb_id ?? null,
+    department: parsed.data.department ?? officer.department ?? null,
   });
   return c.json(created, 201);
 });
@@ -213,6 +230,7 @@ adminRoutes.get('/reports', async (c) => {
     ...parsed.data,
     taluk: officer.taluk_id ?? parsed.data.taluk,
     ulb: officer.ulb_id ?? parsed.data.ulb,
+    department: officer.department ?? parsed.data.department,
   };
   return c.json(await getRepo(c).listAdminReports(params));
 });
@@ -226,6 +244,7 @@ adminRoutes.get('/reports/export.csv', async (c) => {
     ...parsed.data,
     taluk: officer.taluk_id ?? parsed.data.taluk,
     ulb: officer.ulb_id ?? parsed.data.ulb,
+    department: officer.department ?? parsed.data.department,
   });
 
   const headers = [
@@ -235,6 +254,8 @@ adminRoutes.get('/reports/export.csv', async (c) => {
     'Ward / Village',
     'Category',
     'Priority',
+    'Current Department',
+    'Authority Tier',
     'Status',
     'Overdue',
     'Assigned Lineman',
@@ -254,6 +275,8 @@ adminRoutes.get('/reports/export.csv', async (c) => {
         loc.primary,
         r.category,
         r.priority,
+        r.current_dept,
+        `Tier ${r.authority_tier}`,
         r.status,
         r.overdue ? 'YES' : 'NO',
         r.assigned_name ?? '',
@@ -334,6 +357,8 @@ adminRoutes.patch('/reports/:ticket', bodyLimit({ maxSize: MULTIPART_MAX, onErro
       officer_name: officer.full_name,
       action: parsed.data.action,
       assignee_id: parsed.data.assignee_id,
+      target_dept: parsed.data.target_dept,
+      target_tier: parsed.data.target_tier as AuthorityTier | undefined,
       remark: parsed.data.remark,
       resolution_photo_key: photoKey,
       ftk_ph: parsed.data.ftk_ph,
