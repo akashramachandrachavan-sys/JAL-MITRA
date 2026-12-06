@@ -529,9 +529,16 @@ export default function DepartmentQueue() {
                 return (
                   <tr
                     key={r.ticket_id}
-                    className={`transition-colors hover:bg-canvas ${r.overdue ? 'bg-alert-50/40' : ''}`}
+                    className={`group transition-colors ${
+                      r.overdue ? 'bg-[#fff8f8] hover:bg-[#fff1f0]' : 'bg-surface hover:bg-canvas'
+                    }`}
                   >
-                    <th scope="row" className="bg-inherit px-4 py-3.5 font-mono text-sm font-bold whitespace-nowrap">
+                    <th
+                      scope="row"
+                      className={`border-e border-line/60 px-4 py-3.5 font-mono text-sm font-bold whitespace-nowrap transition-colors ${
+                        r.overdue ? 'bg-[#fff8f8] group-hover:bg-[#fff1f0]' : 'bg-surface group-hover:bg-canvas'
+                      }`}
+                    >
                       <button
                         type="button"
                         onClick={() => openTicket(r.ticket_id)}

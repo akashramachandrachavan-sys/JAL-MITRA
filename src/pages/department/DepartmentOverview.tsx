@@ -6,18 +6,16 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { CATEGORIES } from '../../../shared/types';
 import { DEPARTMENT_CATALOG, DEPARTMENTS, type DepartmentId } from '../../../shared/departments';
-import { formatLocationLabel, getTaluk, VIJAYAPURA_TALUKS } from '../../../shared/vijayapura';
+import { formatLocationLabel, VIJAYAPURA_TALUKS } from '../../../shared/vijayapura';
 import {
   DepartmentIcon,
   KpiCriticalPulseIcon,
   KpiOverdueAlertIcon,
   KpiPendingClockIcon,
   KpiResolvedCheckIcon,
-  KpiScheduleIcon,
 } from '../../components/DepartmentIcons';
-import { CategoryIcon, Notice, Spinner } from '../../components/ui';
+import { Notice, Spinner } from '../../components/ui';
 import { useI18n, type TKey } from '../../i18n';
 import { api } from '../../lib/api';
 import { useMeta, usePageTitle } from '../../lib/meta';
@@ -42,7 +40,6 @@ export default function DepartmentOverview() {
   }, [overview.error, onUnauthenticated]);
 
   const data = overview.data;
-  const maxCatCount = data ? Math.max(1, ...CATEGORIES.map((c) => data.by_category[c] ?? 0)) : 1;
   const talukQuery = selectedTaluk ? `&taluk=${encodeURIComponent(selectedTaluk)}` : '';
   const deptQuery = selectedDept ? `&department=${encodeURIComponent(selectedDept)}` : '';
 
@@ -230,8 +227,8 @@ export default function DepartmentOverview() {
             </ol>
           </section>
 
-          {/* 5 Soft-Washed Operational KPI Cards (Refined Hierarchy & Custom Civic SVGs) */}
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          {/* 4 Soft-Washed Operational KPI Cards */}
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Link
               to={`/department/queue?status=open${talukQuery}${deptQuery}`}
               className="group rounded-xl border border-[#fde68a]/80 bg-gradient-to-br from-[#fffbeb] via-[#fffdf6] to-white p-5 shadow-2xs transition-all hover:border-[#f59e0b] hover:shadow-sm"
@@ -316,21 +313,6 @@ export default function DepartmentOverview() {
                 <KpiCriticalPulseIcon className="size-8 shrink-0 transition-transform duration-150 group-hover:scale-105" />
               </div>
             </Link>
-
-            <div className="rounded-xl border border-[#bfdbfe]/80 bg-gradient-to-br from-[#eff6ff] via-[#f7faff] to-white p-5 shadow-2xs">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[13px] font-medium text-[#475569]">{t('dept.overview.kpi.avgHours')}</p>
-                  <p className="mt-1.5 text-[28px] leading-tight font-bold tracking-tight tabular-nums text-[#0f172a]">
-                    {data.avg_resolution_hours !== null ? `${data.avg_resolution_hours}h` : '—'}
-                  </p>
-                  <p className="mt-1.5 text-xs font-medium text-[#2563eb]">
-                    {lang === 'kn' ? 'ಜಿಲ್ಲಾ SLA ಮಾನದಂಡ' : 'District SLA benchmark'}
-                  </p>
-                </div>
-                <KpiScheduleIcon className="size-8 shrink-0" />
-              </div>
-            </div>
           </section>
 
           {/* Department-Wise Workload Across Vijayapura's 4 Wings */}
@@ -349,27 +331,27 @@ export default function DepartmentOverview() {
                   const theme =
                     deptId === 'ulb_water'
                       ? {
-                          card: 'border-[#bfdbfe]/80 bg-gradient-to-br from-[#eff6ff] via-[#f7faff] to-white hover:border-[#2563eb]',
-                          icon: 'text-[#2563eb]',
-                          meta: 'text-[#1d4ed8]',
-                        }
+                        card: 'border-[#bfdbfe]/80 bg-gradient-to-br from-[#eff6ff] via-[#f7faff] to-white hover:border-[#2563eb]',
+                        icon: 'text-[#2563eb]',
+                        meta: 'text-[#1d4ed8]',
+                      }
                       : deptId === 'rdwsd_gp'
                         ? {
-                            card: 'border-[#a7f3d0]/80 bg-gradient-to-br from-[#ecfdf5] via-[#f6fef9] to-white hover:border-[#059669]',
-                            icon: 'text-[#059669]',
-                            meta: 'text-[#047857]',
-                          }
+                          card: 'border-[#a7f3d0]/80 bg-gradient-to-br from-[#ecfdf5] via-[#f6fef9] to-white hover:border-[#059669]',
+                          icon: 'text-[#059669]',
+                          meta: 'text-[#047857]',
+                        }
                         : deptId === 'water_lab'
                           ? {
-                              card: 'border-[#fde68a]/80 bg-gradient-to-br from-[#fffbeb] via-[#fffdf6] to-white hover:border-[#d97706]',
-                              icon: 'text-[#d97706]',
-                              meta: 'text-[#b45309]',
-                            }
+                            card: 'border-[#fde68a]/80 bg-gradient-to-br from-[#fffbeb] via-[#fffdf6] to-white hover:border-[#d97706]',
+                            icon: 'text-[#d97706]',
+                            meta: 'text-[#b45309]',
+                          }
                           : {
-                              card: 'border-[#fecaca]/80 bg-gradient-to-br from-[#fef2f2] via-[#fff8f8] to-white hover:border-[#dc2626]',
-                              icon: 'text-[#dc2626]',
-                              meta: 'text-[#b91c1c]',
-                            };
+                            card: 'border-[#fecaca]/80 bg-gradient-to-br from-[#fef2f2] via-[#fff8f8] to-white hover:border-[#dc2626]',
+                            icon: 'text-[#dc2626]',
+                            meta: 'text-[#b91c1c]',
+                          };
                   return (
                     <Link
                       key={row.department}
@@ -420,162 +402,55 @@ export default function DepartmentOverview() {
             </section>
           )}
 
-          {/* Hotspots + Category Breakdown (Public Advisories section removed per requirement) */}
-          <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
-            <section className="card p-5 sm:p-6">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-base font-bold text-ink">
-                  <AlertTriangle aria-hidden="true" className="size-4 text-alert-700" />
-                  {t('dept.overview.hotspotsTitle')}
-                </h2>
-                <span className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-brand-700">
-                  {formatNumber(data.alerts.length)}
-                </span>
-              </div>
+          {/* Active Contamination Hotspots */}
+          <section className="card p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-base font-bold text-ink">
+                <AlertTriangle aria-hidden="true" className="size-4 text-alert-700" />
+                {t('dept.overview.hotspotsTitle')}
+              </h2>
+              <span className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-brand-700">
+                {formatNumber(data.alerts.length)}
+              </span>
+            </div>
 
-              {data.alerts.length === 0 ? (
-                <p className="mt-3 text-sm text-ink-soft">{t('dept.overview.noHotspots')}</p>
-              ) : (
-                <ul className="mt-4 space-y-3">
-                  {data.alerts.map((alert) => {
-                    const loc = formatLocationLabel(alert, lang);
-                    return (
-                      <li
-                        key={alert.location_key}
-                        className="rounded-lg border border-alert-200 bg-alert-50 p-4"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div>
-                            <p className="font-semibold text-alert-700">
-                              {loc.primary} · {loc.secondary}
-                            </p>
-                            <p className="mt-0.5 text-xs text-ink-soft">
-                              {t('dept.alerts.row', {
-                                location: loc.primary,
-                                count: alert.recent,
-                                days: meta?.hotspot.days ?? 7,
-                              })}
-                              {alert.top_category ? ` · ${category(alert.top_category)}` : ''}
-                            </p>
-                          </div>
-                          <Link
-                            to={`/department/queue?location=${encodeURIComponent(alert.location_key)}&status=open`}
-                            className="btn btn-secondary btn-sm bg-surface"
-                          >
-                            {t('dept.overview.inspectQueue')}
-                          </Link>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
-
-            <section className="card p-5 sm:p-6">
-              <h2 className="text-base font-bold text-ink">{t('dept.overview.categoryTitle')}</h2>
-              <ul className="mt-4 space-y-3.5">
-                {CATEGORIES.map((cat) => {
-                  const count = data.by_category[cat] ?? 0;
-                  const pct = Math.round((count / maxCatCount) * 100);
+            {data.alerts.length === 0 ? (
+              <p className="mt-3 text-sm text-ink-soft">{t('dept.overview.noHotspots')}</p>
+            ) : (
+              <ul className="mt-4 grid gap-3 lg:grid-cols-2">
+                {data.alerts.map((alert) => {
+                  const loc = formatLocationLabel(alert, lang);
                   return (
-                    <li key={cat}>
-                      <Link
-                        to={`/department/queue?category=${encodeURIComponent(cat)}&status=open${talukQuery}`}
-                        className="group block -mx-1.5 rounded-md p-1.5 transition-colors hover:bg-canvas"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-sm">
-                          <span className="flex items-center gap-2 font-medium text-ink group-hover:text-brand-700">
-                            <CategoryIcon category={cat} className="size-4 text-brand-700" />
-                            {category(cat)}
-                          </span>
-                          <span className="font-mono text-xs font-bold tabular-nums text-ink">
-                            {formatNumber(count)}
-                          </span>
+                    <li
+                      key={alert.location_key}
+                      className="rounded-lg border border-alert-200 bg-alert-50 p-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-alert-700">
+                            {loc.primary} · {loc.secondary}
+                          </p>
+                          <p className="mt-0.5 text-xs text-ink-soft">
+                            {t('dept.alerts.row', {
+                              location: loc.primary,
+                              count: alert.recent,
+                              days: meta?.hotspot.days ?? 7,
+                            })}
+                            {alert.top_category ? ` · ${category(alert.top_category)}` : ''}
+                          </p>
                         </div>
-                        <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-brand-50">
-                          <div
-                            className="h-full rounded-full bg-brand-700 transition-[width] duration-200"
-                            style={{ width: `${count > 0 ? Math.max(6, pct) : 0}%` }}
-                          />
-                        </div>
-                      </Link>
+                        <Link
+                          to={`/department/queue?location=${encodeURIComponent(alert.location_key)}&status=open`}
+                          className="btn btn-secondary btn-sm bg-surface"
+                        >
+                          {t('dept.overview.inspectQueue')}
+                        </Link>
+                      </div>
                     </li>
                   );
                 })}
               </ul>
-            </section>
-          </div>
-
-          {/* Taluk-wise Workload & SLA Table */}
-          <section className="card overflow-hidden">
-            <div className="border-b border-line bg-canvas px-5 py-3.5">
-              <h2 className="text-base font-bold text-ink">{t('dept.overview.talukTableTitle')}</h2>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-line bg-surface text-xs font-semibold uppercase tracking-wide text-ink-soft">
-                  <tr>
-                    <th className="px-5 py-3">{t('dept.overview.colTaluk')}</th>
-                    <th className="px-4 py-3 text-right">{t('dept.overview.colOpen')}</th>
-                    <th className="px-4 py-3 text-right">{t('dept.overview.colOverdue')}</th>
-                    <th className="px-4 py-3 text-right">{t('dept.overview.colResolved')}</th>
-                    <th className="px-4 py-3 text-right">{t('dept.overview.colAlerts')}</th>
-                    <th className="px-5 py-3 text-right">{t('dept.overview.colLinemen')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {data.by_taluk.map((row) => {
-                    const tk = getTaluk(row.taluk_id);
-                    const name = tk ? (lang === 'kn' ? tk.name_kn : tk.name_en) : row.taluk_id;
-                    return (
-                      <tr key={row.taluk_id} className="transition-colors hover:bg-canvas">
-                        <td className="px-5 py-3 font-semibold text-ink">
-                          <Link
-                            to={`/department/queue?taluk=${encodeURIComponent(row.taluk_id)}&status=all`}
-                            className="hover:text-brand-700 hover:underline"
-                          >
-                            {name}
-                          </Link>
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums">
-                          {formatNumber(row.open)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums">
-                          {row.overdue > 0 ? (
-                            <span className="rounded bg-alert-50 px-1.5 py-0.5 font-bold text-alert-700">
-                              {formatNumber(row.overdue)}
-                            </span>
-                          ) : (
-                            <span className="text-ink-faint">0</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums text-ok-700">
-                          {formatNumber(row.resolved_month)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums">
-                          {row.alerts > 0 ? (
-                            <span className="rounded border border-alert-200 bg-alert-50 px-1.5 py-0.5 text-xs font-semibold text-alert-700">
-                              {formatNumber(row.alerts)}
-                            </span>
-                          ) : (
-                            <span className="text-ink-faint">0</span>
-                          )}
-                        </td>
-                        <td className="px-5 py-3 text-right font-mono tabular-nums text-ink-soft">
-                          <Link
-                            to={`/department/field-workers?taluk=${encodeURIComponent(row.taluk_id)}`}
-                            className="text-brand-700 hover:underline"
-                          >
-                            {formatNumber(row.linemen)}
-                          </Link>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            )}
           </section>
         </>
       )}
